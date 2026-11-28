@@ -29,7 +29,8 @@ export class SessionIndex {
   private readonly entries: Record<string, SessionMeta>
 
   constructor(private readonly path: string) {
-    this.entries = readJson<Record<string, SessionMeta>>(path, {})
+    // No prototype: ids arrive over IPC, and "__proto__" or "toString" must be plain (missing) keys, not Object's own.
+    this.entries = Object.assign(Object.create(null) as Record<string, SessionMeta>, readJson<Record<string, SessionMeta>>(path, {}))
   }
 
   get(sessionId: string): SessionMeta | undefined {
