@@ -21,6 +21,7 @@ import { McpVault } from './mcpVault'
 import { readContextLengths } from './modelCatalog'
 import { Organizer } from './organizer'
 import { allowLocalFraming, handlePreviewProtocol, registerPreviewScheme } from './preview'
+import { denyDevicePermissions } from './sitePermissions'
 import { pythonNextTo } from './codePuppyPython'
 import { QuotaService } from './quota'
 import { resolveRedirects } from './redirects'
@@ -100,8 +101,14 @@ void app.whenReady().then(() => {
   const info = { version: __PUPPY_VERSION__, dataPath: data, logPath: join(data, 'code-puppy.log') }
   const settings = new SettingsStore(join(data, 'settings.json'))
   applyTheme(settings.get())
-  /** code-puppy's own Python: quota, agents and the MCP marketplace all go through it. */
-  const python = () => pythonNextTo(locateCodePuppy())
+  /** code-puppy's own Python: quota, agents and the MCP marketplace all go through it. Null when Code Puppy is not installed. */
+  const python = () => {
+    try {
+      return pythonNextTo(locateCodePuppy())
+    } catch {
+      return null // its users all promise to cope with null; a throw here was an unhandled rejection in each
+    }
+  }
 
   // The agent chosen in Puppy lasts only as long as Puppy's process, so it is chosen again before Code Puppy starts.
   const catalog = new AgentCatalog(python)
@@ -135,6 +142,7 @@ void app.whenReady().then(() => {
   const previewDir = join(data, 'previews')
   handlePreviewProtocol(() => [previewDir, ...workspace.roots])
   allowLocalFraming(session.defaultSession)
+  denyDevicePermissions(session.defaultSession)
   const vpn = new VpnWatch()
   const updates = new UpdateWatch(() => updateAvailable({ appPath: app.getAppPath(), packaged: app.isPackaged }))
   registerIpc({ agents, fallback, workspace, organizer, settings, quota, vpn, updates, info, previewDir, window: () => mainWindow })
