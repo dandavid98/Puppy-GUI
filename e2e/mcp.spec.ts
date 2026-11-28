@@ -46,6 +46,40 @@ test('the MCP servers page lists them; one can be switched off and removed', asy
   await shot(page(), 'mcp-page')
 })
 
+test('the Walmart marketplace has pages of 40, numbered, and a search starts again from page 1', async () => {
+  const section = page().getByRole('region', { name: 'Walmart MCP marketplace' })
+  const market = section.getByRole('list', { name: 'Marketplace servers' })
+  const pager = section.getByRole('navigation', { name: 'Marketplace servers pages' })
+  const servers = market.getByRole('listitem')
+  await expect(servers.first()).toBeVisible(AGENT) // read through code-puppy, over the VPN
+  const total = (await page().evaluate(() => window.puppy.listMcpMarketplace())).length
+  expect(total).toBeGreaterThan(40)
+  const pages = Math.ceil(total / 40)
+
+  await expect(servers).toHaveCount(40)
+  await expect(section.getByRole('status')).toHaveText(`Showing 1–40 of ${total}`)
+  await expect(pager.getByRole('button', { name: 'Page 1', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(pager.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+  const firstOfPage1 = await servers.first().textContent()
+
+  await pager.getByRole('button', { name: 'Page 2', exact: true }).click()
+  await expect(section.getByRole('status')).toHaveText(`Showing 41–80 of ${total}`)
+  await expect(pager.getByRole('button', { name: 'Page 2', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(servers.first()).not.toHaveText(firstOfPage1!)
+  await expect(servers.first()).toBeInViewport() // the pager is at the bottom: the new page is shown from its top
+  await shot(page(), 'mcp-marketplace-page-2')
+
+  await pager.getByRole('button', { name: `Page ${pages}`, exact: true }).click() // the last page is always offered
+  await expect(servers).toHaveCount(total - (pages - 1) * 40)
+  await expect(pager.getByRole('button', { name: 'Next page' })).toBeDisabled()
+  await pager.getByRole('button', { name: 'Previous page' }).click()
+  await expect(pager.getByRole('button', { name: `Page ${pages - 1}`, exact: true })).toHaveAttribute('aria-current', 'page')
+
+  await page().getByLabel('Search the marketplace').fill('a') // broad enough for more than one page
+  await expect(section.getByRole('status')).toHaveText(/^Showing 1–40 of \d+$/)
+  await page().getByLabel('Search the marketplace').fill('')
+})
+
 test('the Walmart marketplace can be searched, and a server added without saving any token', async () => {
   const market = page().getByRole('list', { name: 'Marketplace servers' })
   await expect(market.getByRole('listitem').first()).toBeVisible(AGENT) // read through code-puppy, over the VPN
