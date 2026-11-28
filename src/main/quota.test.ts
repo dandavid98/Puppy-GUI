@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pythonNextTo, readSentinel, SENTINEL, type Runner } from './codePuppyPython'
 import { locateCodePuppy } from './locateCodePuppy'
 import { QuotaService, readQuotaOutput, toSnapshot, QUOTA_SCRIPT } from './quota'
+import { parseInline } from './testing/parseInline'
 
 const line = (payload: unknown) => `${SENTINEL}${JSON.stringify(payload)}`
 const readScriptOutput = (stdout: string) => readQuotaOutput(readSentinel(stdout))
@@ -266,7 +267,7 @@ describe('the quota script', () => {
   it('runs code-puppy\'s startup doctor first: without it a Finder-launched app fails every certificate check', async () => {
     let script = ''
     const service = new QuotaService(() => 'py', async (_python, args) => {
-      script = args[1]
+      script = parseInline(args).script
       return line({ quota: backend, burn_rates: { opus: 1 } })
     })
     await service.refresh()

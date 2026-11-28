@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { inlinePython, PRELUDE, pythonNextTo, readSentinel, runScript, SENTINEL, type Runner } from './codePuppyPython'
+import { parseInline } from './testing/parseInline'
 
 describe('readSentinel', () => {
   it('finds our line among terminal escape codes and other chatter, taking the last one', () => {
@@ -25,16 +26,17 @@ describe('runScript', () => {
       return `${SENTINEL}{"ok":true}`
     }
     expect(await runScript('py', 'emit({"ok": True})', { args: ['--flag'] }, run)).toEqual({ ok: true })
-    expect(seen.slice(0, 2)).toEqual(['-P', '-c'])
-    expect(seen[2].startsWith(PRELUDE)).toBe(true)
-    expect(seen[2].endsWith('emit({"ok": True})')).toBe(true)
-    expect(seen[3]).toBe('--flag')
+    expect(seen[0]).toBe('-P') // the project folder must never shadow Code Puppy's imports
+    const { script, rest } = parseInline(seen)
+    expect(script.startsWith(PRELUDE)).toBe(true)
+    expect(script.endsWith('emit({"ok": True})')).toBe(true)
+    expect(rest).toEqual(['--flag'])
   })
 
   it('skips the network doctor for scripts that stay on this Mac, but can still emit', async () => {
     let script = ''
     const run: Runner = async (_python, args) => {
-      script = args[2]
+      script = parseInline(args).script
       return ''
     }
     await runScript('py', 'emit(1)', { network: false }, run)

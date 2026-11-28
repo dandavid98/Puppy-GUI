@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SENTINEL, type Runner } from './codePuppyPython'
 import { CodePuppyMarketplace, toConfig, toListings, toToken } from './mcpMarketplace'
+import { parseInline } from './testing/parseInline'
 
 describe('toListings', () => {
   it('keeps entries with an id, sorted by name, with clean tags', () => {
@@ -50,7 +51,8 @@ describe('CodePuppyMarketplace', () => {
   const recording = () => {
     const calls: { script: string; args: string[]; timeout?: number }[] = []
     const run: Runner = async (_python, args, timeout) => {
-      calls.push({ script: args[1], args: args.slice(2), timeout })
+      const { script, rest } = parseInline(args)
+      calls.push({ script, args: rest, timeout })
       return `${SENTINEL}{"token": null, "expiresAt": null}`
     }
     return { calls, market: new CodePuppyMarketplace(() => 'py', run) }

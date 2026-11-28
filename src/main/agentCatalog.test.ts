@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AgentCatalog, toAgentList } from './agentCatalog'
 import { pythonNextTo, SENTINEL, type Runner } from './codePuppyPython'
 import { locateCodePuppy } from './locateCodePuppy'
+import { parseInline } from './testing/parseInline'
 
 const reply = (payload: unknown): Runner => async () => `noise\n${SENTINEL}${JSON.stringify(payload)}\n`
 
@@ -34,7 +35,7 @@ describe('AgentCatalog', () => {
   it('lists without the network doctor (it is all on this Mac)', async () => {
     let script = ''
     const catalog = new AgentCatalog(() => 'py', async (_python, args) => {
-      script = args[1]
+      script = parseInline(args).script
       return `${SENTINEL}${JSON.stringify({ agents: [], current: 'code-puppy' })}`
     })
     expect(await catalog.list()).toEqual({ agents: [], current: 'code-puppy' })
@@ -48,8 +49,9 @@ describe('AgentCatalog', () => {
       return `${SENTINEL}{"current": "qa-kitten"}`
     })
     expect(await catalog.use('qa-kitten')).toBe('qa-kitten')
-    expect(args.slice(2)).toEqual(['qa-kitten'])
-    expect(args[1]).not.toContain('qa-kitten')
+    const { script, rest } = parseInline(args)
+    expect(rest).toEqual(['qa-kitten'])
+    expect(script).not.toContain('qa-kitten')
   })
 
   it('says so when Code Puppy is missing or answers nonsense', async () => {
