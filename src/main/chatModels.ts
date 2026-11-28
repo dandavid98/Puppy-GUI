@@ -91,12 +91,15 @@ export class ChatModels {
     return legacy.configOptions ?? []
   }
 
-  /** A reopened chat gets the model it chose back. Null when it follows the default, or Code Puppy cannot. */
-  async restore(sessionId: string): Promise<string | null> {
+  /**
+   * A reopened chat gets the model it chose back. Null when it follows the default, or Code Puppy cannot.
+   * `setOption`: the connection it was just loaded on, so a Code Puppy restarting meanwhile can't send this round in circles.
+   */
+  async restore(sessionId: string, setOption: SetOption = this.setOption): Promise<string | null> {
     const saved = this.index.get(sessionId)?.model
     if (!saved) return null
     try {
-      if (confirmedModel(await this.setOption(sessionId, CHAT_MODEL_OPTION, saved)) === saved) {
+      if (confirmedModel(await setOption(sessionId, CHAT_MODEL_OPTION, saved)) === saved) {
         this.chosen.set(sessionId, saved)
         return saved
       }

@@ -8,7 +8,7 @@ import type { PermissionLevel } from '@shared/permissions'
 import { cleanTitle, titleFrom, titlePrompt, titleSource } from '@shared/titles'
 import { estimateContext, readTurnUsage } from './context'
 import type { AgentPool } from './acp/agentPool'
-import { ChatModels } from './chatModels'
+import { ChatModels, type SetOption } from './chatModels'
 import { confirmedLevel, PermissionLevels } from './acp/permissionLevels'
 import { deletePersistedSession } from './acp/sessionStore'
 import { RETRY_NOTE, type ModelFallback } from './modelFallback'
@@ -42,6 +42,11 @@ export function newestFirst(a: SessionSummary, b: SessionSummary): number {
   return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
 }
 
+/** Setting a session's config option (its model, say) over one particular connection. */
+function setOptionOn(context: ClientContext): SetOption {
+  return (sessionId, configId, value) => context.request('session/set_config_option', { sessionId, configId, value })
+}
+
 /**
  * The app's view of conversations. "Chat" and "Code" are both plain ACP
  * sessions; the only difference is the folder: chats run in a private
@@ -73,7 +78,7 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
   ) {
     super()
     this.models = new ChatModels(
-      async (sessionId, configId, value) => (await this.contextFor(sessionId)).request('session/set_config_option', { sessionId, configId, value }),
+      async (sessionId, configId, value) => setOptionOn(await this.contextFor(sessionId))(sessionId, configId, value),
       (use) => this.inEveryProcess(use),
       index,
     )
@@ -158,11 +163,13 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     if (!isDirectory(cwd)) throw new Error(`That folder no longer exists: ${cwd}`)
     const context = await this.contextIn(cwd)
     const response = await context.request('session/load', { sessionId, cwd, mcpServers: await this.mcpServers() })
-    this.openSessions.set(sessionId, { folder: cwd, context }) // before restoring: those requests must find it open here
+    this.openSessions.set(sessionId, { folder: cwd, context })
     this.roots.add(cwd)
     const kind = this.index.get(sessionId)?.kind ?? 'code'
-    const permission = await this.restorePermission(sessionId)
-    return { sessionId, cwd, kind, permission, model: await this.models.restore(sessionId), configOptions: response.configOptions ?? [] }
+    // Restored on THIS connection, never through contextFor: should Code Puppy restart again meanwhile,
+    // contextFor would start a reopen that waits on this very load, and the chat would hang for good.
+    const permission = await this.restorePermission(sessionId, context)
+    return { sessionId, cwd, kind, permission, model: await this.models.restore(sessionId, setOptionOn(context)), configOptions: response.configOptions ?? [] }
   }
 
   /**
@@ -172,7 +179,10 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
    * if it cannot, this throws and the chat stays as it was.
    */
   async setPermissionLevel(sessionId: string, level: PermissionLevel): Promise<PermissionLevel> {
-    const context = await this.contextFor(sessionId)
+    return this.applyPermissionLevel(await this.contextFor(sessionId), sessionId, level)
+  }
+
+  private async applyPermissionLevel(context: ClientContext, sessionId: string, level: PermissionLevel): Promise<PermissionLevel> {
     const response = await context.request('session/set_mode', { sessionId, modeId: level })
     if (level !== 'standard' && confirmedLevel(response) !== level) {
       throw new Error("This version of Code Puppy can't change permission levels, so the chat stays on Standard.")
@@ -183,11 +193,11 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
   }
 
   /** A reopened chat gets its level back. If Code Puppy cannot, it is standard, and says so. */
-  private async restorePermission(sessionId: string): Promise<PermissionLevel> {
+  private async restorePermission(sessionId: string, context: ClientContext): Promise<PermissionLevel> {
     const saved = this.index.get(sessionId)?.permission
     if (!saved || saved === 'standard') return 'standard'
     try {
-      return await this.setPermissionLevel(sessionId, saved)
+      return await this.applyPermissionLevel(context, sessionId, saved)
     } catch {
       this.levels.set(sessionId, 'standard')
       this.index.update(sessionId, { permission: 'standard' })

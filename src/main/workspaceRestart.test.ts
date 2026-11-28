@@ -26,6 +26,8 @@ function setup() {
   const pool = new EventEmitter()
   let created = 0
   let generation = 0
+  /** Runs once Code Puppy has answered a session/load: e.g. it restarting again, mid-reopen. */
+  let afterLoad = () => {}
 
   function process() {
     const id = ++generation
@@ -42,6 +44,7 @@ function setup() {
         if (method === 'session/load') {
           pool.emit('sessionUpdate', { sessionId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'replayed' } } })
           known.add(sessionId)
+          afterLoad()
           return { configOptions: [] }
         }
         if (method === 'session/set_mode') return { _meta: { puppy: { permission: params.modeId } } }
@@ -61,7 +64,7 @@ function setup() {
   const restart = () => {
     current = process()
   }
-  return { workspace, pool, calls, restart, latest: () => generation }
+  return { workspace, pool, calls, restart, latest: () => generation, onLoad: (hook: () => void) => (afterLoad = hook) }
 }
 
 describe('Workspace, after Code Puppy restarts', () => {
@@ -102,6 +105,24 @@ describe('Workspace, after Code Puppy restarts', () => {
     await Promise.all([workspace.prompt(sessionId, 'one'), workspace.cancel(sessionId), workspace.prompt(sessionId, 'two')])
     const loads = calls.filter((call) => call.process === latest() && call.method === 'session/load')
     expect(loads).toHaveLength(1)
+  })
+
+  it('never waits on itself when Code Puppy restarts again in the middle of a reopen', async () => {
+    const { workspace, restart, onLoad } = setup()
+    const { sessionId } = await workspace.create('chat')
+    await workspace.setPermissionLevel(sessionId, 'full') // so the reopen has restoring to do after its load
+    restart()
+    onLoad(() => {
+      onLoad(() => {})
+      restart()
+    })
+    const settled = workspace.prompt(sessionId, 'hello?').then(
+      () => 'settled',
+      () => 'settled',
+    )
+    const stuck = new Promise((done) => setTimeout(() => done('stuck'), 1_000))
+    expect(await Promise.race([settled, stuck])).toBe('settled')
+    expect(workspace.isReopening(sessionId)).toBe(false)
   })
 
   it('leaves a chat in a process that never restarted alone', async () => {

@@ -72,6 +72,6 @@ codesign --verify --deep --strict "$APP"
 
 # The swap: the old app moves into staging (deleted on exit), the new one takes its place.
 [ -e "$DEST" ] && mv "$DEST" "$STAGING/previous.app"
-mv "$APP" "$DEST"
+mv "$APP" "$DEST" || { [ -e "$STAGING/previous.app" ] && mv "$STAGING/previous.app" "$DEST"; echo "Could not install the new app; the old one is back." >&2; exit 1; }
 touch "$DEST"   # nudge Finder/Dock to refresh the icon
 echo "Done: $DEST"
