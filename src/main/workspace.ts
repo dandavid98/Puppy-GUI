@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { mkdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { ContentBlock, McpServer, NewSessionResponse, PromptResponse, SessionConfigOption, SessionInfo, SessionNotification } from '@agentclientprotocol/sdk'
+import type { ClientContext, ContentBlock, McpServer, NewSessionResponse, PromptResponse, SessionConfigOption, SessionInfo, SessionNotification } from '@agentclientprotocol/sdk'
 import type { Attachment, ModelSwitch, OpenedSession, SessionSummary, TurnResult, WorkspaceKind } from '@shared/api'
 import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
 import type { PermissionLevel } from '@shared/permissions'
@@ -86,16 +86,40 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
   modelOf(sessionId: string): string | null {
     return this.models.of(sessionId)
   }
-  /** Which folder (so which process) each open session lives in. */
-  private readonly sessionFolders = new Map<string, string>()
+  /**
+   * Each open session's folder (so which process serves it) and the connection it was opened on.
+   * A restarted or crashed Code Puppy is a new connection that has never heard of the session.
+   */
+  private readonly openSessions = new Map<string, { folder: string; context: ClientContext }>()
+  /** Sessions being loaded again into a restarted Code Puppy, one load each however many requests wait on it. */
+  private readonly reopenings = new Map<string, Promise<unknown>>()
 
   private contextIn(folder: string) {
     return this.agents.forFolder(folder).context()
   }
 
   /** Unknown sessions fall back to the home process, which will answer "no such session" itself. */
-  private contextFor(sessionId: string) {
-    return this.contextIn(this.sessionFolders.get(sessionId) ?? this.chatDir)
+  private async contextFor(sessionId: string): Promise<ClientContext> {
+    const open = this.openSessions.get(sessionId)
+    if (!open) return this.contextIn(this.chatDir)
+    const context = await this.contextIn(open.folder)
+    if (context !== open.context) await this.reopen(sessionId, open.folder)
+    return context
+  }
+
+  /** Load a session into the Code Puppy that replaced the one it was opened in: history, model and permission level. */
+  private reopen(sessionId: string, folder: string): Promise<unknown> {
+    let reopening = this.reopenings.get(sessionId)
+    if (!reopening) {
+      reopening = this.load(sessionId, folder).finally(() => this.reopenings.delete(sessionId))
+      this.reopenings.set(sessionId, reopening)
+    }
+    return reopening
+  }
+
+  /** True while a session is quietly reopened: the history it replays is already on screen, so keep it from the window. */
+  isReopening(sessionId: string): boolean {
+    return this.reopenings.has(sessionId)
   }
 
   /** Start Code Puppy for a folder now, so the first message does not wait for it to boot. */
@@ -134,7 +158,7 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     if (!isDirectory(cwd)) throw new Error(`That folder no longer exists: ${cwd}`)
     const context = await this.contextIn(cwd)
     const response = await context.request('session/load', { sessionId, cwd, mcpServers: await this.mcpServers() })
-    this.sessionFolders.set(sessionId, cwd)
+    this.openSessions.set(sessionId, { folder: cwd, context }) // before restoring: those requests must find it open here
     this.roots.add(cwd)
     const kind = this.index.get(sessionId)?.kind ?? 'code'
     const permission = await this.restorePermission(sessionId)
@@ -303,14 +327,14 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     } catch {
       deletePersistedSession(sessionId)
     }
-    this.sessionFolders.delete(sessionId)
+    this.openSessions.delete(sessionId)
   }
 
   private async newSession(cwd: string, mcpServers: McpServer[] = []): Promise<NewSessionResponse> {
     mkdirSync(cwd, { recursive: true })
     const context = await this.contextIn(cwd)
     const response = await context.request('session/new', { cwd, mcpServers })
-    this.sessionFolders.set(response.sessionId, cwd)
+    this.openSessions.set(response.sessionId, { folder: cwd, context })
     return response
   }
 

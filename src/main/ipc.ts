@@ -40,7 +40,10 @@ export function applyTheme(settings: Settings): void {
 export function registerIpc({ agents, fallback, workspace, organizer, settings, quota, vpn, updates, info, previewDir, window }: Deps): void {
   const push = (channel: string, payload?: unknown) => window()?.webContents.send(channel, payload)
   agents.on('status', (status) => push(Push.status, status))
-  agents.on('sessionUpdate', (notification) => fallback.route(notification)) // on to the window, unless it is a limit about to be handled
+  agents.on('sessionUpdate', (notification) => {
+    if (workspace.isReopening(notification.sessionId)) return // a restarted Code Puppy replaying history the window already shows
+    fallback.route(notification) // on to the window, unless it is a limit about to be handled
+  })
   workspace.on('modelSwitched', (change) => push(Push.modelSwitched, change))
   agents.on('permissionRequest', (prompt) => push(Push.permissionRequest, prompt))
   workspace.on('changed', () => push(Push.sessionsChanged))
