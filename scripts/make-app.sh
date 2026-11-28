@@ -11,31 +11,37 @@ export PATH="$HOME/.local/bin:$PATH" NODE_NO_WARNINGS=1
 BUNDLE_ID="com.puppy.desktop"
 DEST="$HOME/Applications/Puppy.app"   # fixed on purpose: nothing here can be pointed at another folder
 SHELL_APP="node_modules/electron/dist/Electron.app"
-PLIST="$DEST/Contents/Info.plist"
-set_plist() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"; }
+BUILD_LOG="${TMPDIR:-/tmp}/puppy-desktop-build.log"   # $TMPDIR is per-user on macOS; /tmp is shared
 
 [ -d "$SHELL_APP" ] || { echo "Electron is missing: run npm install first." >&2; exit 1; }
 [ -f build/icon.icns ] || { echo "build/icon.icns is missing (see scripts/make-icns.sh)." >&2; exit 1; }
 
 # Build first: if it fails, the app that is already installed stays put.
 echo "Building the app code..."
-npx electron-vite build >/tmp/puppy-desktop-build.log 2>&1 || { echo "Build failed; see /tmp/puppy-desktop-build.log" >&2; exit 1; }
+npx electron-vite build >"$BUILD_LOG" 2>&1 || { echo "Build failed; see $BUILD_LOG" >&2; exit 1; }
 
 # Replace an existing install, but only if it really is ours.
 if [ -e "$DEST" ]; then
-  existing_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST" 2>/dev/null || true)
+  existing_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$DEST/Contents/Info.plist" 2>/dev/null || true)
   if [ "$existing_id" != "$BUNDLE_ID" ]; then
     echo "Refusing to replace $DEST: it is not a Puppy app (bundle id '$existing_id')." >&2
     exit 1
   fi
-  rm -r "$DEST"
 fi
 
-echo "Assembling $DEST ..."
+# Assemble beside the real one (same disk, so the final move is instant) and swap only once it is
+# signed and verified: a failure anywhere below leaves the installed app exactly as it was.
 mkdir -p "$HOME/Applications"
-ditto "$SHELL_APP" "$DEST"          # ditto keeps symlinks and permissions intact
+STAGING=$(mktemp -d "$HOME/Applications/.puppy-build.XXXXXX")
+trap 'rm -rf "$STAGING"' EXIT
+APP="$STAGING/Puppy.app"
+PLIST="$APP/Contents/Info.plist"
+set_plist() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"; }
 
-APP_DIR="$DEST/Contents/Resources/app"
+echo "Assembling Puppy.app ..."
+ditto "$SHELL_APP" "$APP"          # ditto keeps symlinks and permissions intact
+
+APP_DIR="$APP/Contents/Resources/app"
 mkdir -p "$APP_DIR"
 ditto out "$APP_DIR/out"
 # puppySource/puppyCommit let the installed app update itself: where its code lives, and which commit this build is.
@@ -44,10 +50,10 @@ COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 node -p "JSON.stringify({ name: 'puppy-desktop', version: require('./scripts/version.cjs').puppyVersion(), main: './out/main/index.js', puppySource: process.cwd(), puppyCommit: process.argv[1] }, null, 2)" \
   "$COMMIT" > "$APP_DIR/package.json"
 
-cp build/icon.icns "$DEST/Contents/Resources/electron.icns"   # the file Electron's plist points at
+cp build/icon.icns "$APP/Contents/Resources/electron.icns"   # the file Electron's plist points at
 # Electron treats an executable literally named "Electron" as a dev copy (app.isPackaged
 # stays false) and Activity Monitor would list it as "Electron". Rename it.
-mv "$DEST/Contents/MacOS/Electron" "$DEST/Contents/MacOS/Puppy"
+mv "$APP/Contents/MacOS/Electron" "$APP/Contents/MacOS/Puppy"
 set_plist CFBundleExecutable Puppy
 set_plist CFBundleName Puppy
 set_plist CFBundleDisplayName Puppy
@@ -56,7 +62,16 @@ set_plist NSHumanReadableCopyright "Puppy, a desktop app for Code Puppy"
 /usr/libexec/PlistBuddy -c "Delete :ElectronAsarIntegrity" "$PLIST" 2>/dev/null || true  # we ship unpacked files, not an asar
 
 echo "Signing (ad hoc)..."
-codesign --force --deep --sign - "$DEST" >/dev/null 2>&1
-codesign --verify --deep --strict "$DEST"
+# Quiet when it works (it always says "replacing existing signature"), but never hide why it failed.
+if ! sign_output=$(codesign --force --deep --sign - "$APP" 2>&1); then
+  echo "$sign_output" >&2
+  echo "Signing failed; the installed app was left as it was." >&2
+  exit 1
+fi
+codesign --verify --deep --strict "$APP"
+
+# The swap: the old app moves into staging (deleted on exit), the new one takes its place.
+[ -e "$DEST" ] && mv "$DEST" "$STAGING/previous.app"
+mv "$APP" "$DEST"
 touch "$DEST"   # nudge Finder/Dock to refresh the icon
 echo "Done: $DEST"
