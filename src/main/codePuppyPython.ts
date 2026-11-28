@@ -54,6 +54,18 @@ export function pythonNextTo(codePuppyBinary: string): string | null {
   return existsSync(python) ? python : null
 }
 
+/**
+ * Arguments that run `script` inline. `-P` keeps the working directory off
+ * `sys.path`: with plain `-c` Python searches it FIRST, so a project folder holding
+ * its own `dataclasses.py` (or `code_puppy/`) would run that file as soon as Puppy
+ * opened the folder, before any permission prompt. Unlike PYTHONSAFEPATH, `-P`
+ * applies to this interpreter only, so the user's own `python -m pytest` and the
+ * like keep working. Code Puppy needs Python 3.11+, which is where `-P` arrived.
+ */
+export function inlinePython(script: string, ...args: string[]): string[] {
+  return ['-P', '-c', script, ...args]
+}
+
 /** `input` goes to the script's stdin: for secrets, which must not appear in its arguments (visible to `ps`). */
 export type Runner = (python: string, args: string[], timeoutMs?: number, input?: string) => Promise<string>
 
@@ -74,5 +86,5 @@ export interface ScriptOptions {
 /** Run `body` (which reports through `emit(...)`) after the prelude; resolves to what it emitted, or null. */
 export async function runScript(python: string, body: string, { args = [], network = true, timeoutMs, input }: ScriptOptions = {}, run: Runner = runPython): Promise<unknown> {
   const prelude = network ? PRELUDE : EMIT
-  return readSentinel(await run(python, ['-c', prelude + body, ...args], timeoutMs, input))
+  return readSentinel(await run(python, inlinePython(prelude + body, ...args), timeoutMs, input))
 }

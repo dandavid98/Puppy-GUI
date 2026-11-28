@@ -1,4 +1,4 @@
-import { pythonNextTo } from '../codePuppyPython'
+import { inlinePython, pythonNextTo } from '../codePuppyPython'
 
 /**
  * Starting Code Puppy for ACP, with three things Code Puppy's ACP agent lacks.
@@ -226,5 +226,5 @@ export interface Launch {
 /** Through the bootstrap when code-puppy's Python sits next to its launcher; otherwise the launcher itself. */
 export function acpLaunch(codePuppyBinary: string): Launch {
   const python = pythonNextTo(codePuppyBinary)
-  return python ? { command: python, args: ['-c', ACP_BOOTSTRAP, '--acp'] } : { command: codePuppyBinary, args: ['--acp'] }
+  return python ? { command: python, args: inlinePython(ACP_BOOTSTRAP, '--acp') } : { command: codePuppyBinary, args: ['--acp'] }
 }

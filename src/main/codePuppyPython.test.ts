@@ -1,5 +1,9 @@
+import { execFile } from 'node:child_process'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { PRELUDE, pythonNextTo, readSentinel, runScript, SENTINEL, type Runner } from './codePuppyPython'
+import { inlinePython, PRELUDE, pythonNextTo, readSentinel, runScript, SENTINEL, type Runner } from './codePuppyPython'
 
 describe('readSentinel', () => {
   it('finds our line among terminal escape codes and other chatter, taking the last one', () => {
@@ -21,16 +25,16 @@ describe('runScript', () => {
       return `${SENTINEL}{"ok":true}`
     }
     expect(await runScript('py', 'emit({"ok": True})', { args: ['--flag'] }, run)).toEqual({ ok: true })
-    expect(seen[0]).toBe('-c')
-    expect(seen[1].startsWith(PRELUDE)).toBe(true)
-    expect(seen[1].endsWith('emit({"ok": True})')).toBe(true)
-    expect(seen[2]).toBe('--flag')
+    expect(seen.slice(0, 2)).toEqual(['-P', '-c'])
+    expect(seen[2].startsWith(PRELUDE)).toBe(true)
+    expect(seen[2].endsWith('emit({"ok": True})')).toBe(true)
+    expect(seen[3]).toBe('--flag')
   })
 
   it('skips the network doctor for scripts that stay on this Mac, but can still emit', async () => {
     let script = ''
     const run: Runner = async (_python, args) => {
-      script = args[1]
+      script = args[2]
       return ''
     }
     await runScript('py', 'emit(1)', { network: false }, run)
@@ -55,5 +59,20 @@ describe('runScript', () => {
 describe('pythonNextTo', () => {
   it('finds the interpreter beside the launcher, or nothing', () => {
     expect(pythonNextTo('/nonexistent/bin/code-puppy')).toBeNull()
+  })
+})
+
+const codePuppyPython = join(homedir(), '.code-puppy-venv', 'bin', 'python3')
+
+describe.skipIf(!existsSync(codePuppyPython))('inlinePython, in a folder that shadows the standard library', () => {
+  it("never imports the folder's own modules", async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'puppy-shadow-'))
+    writeFileSync(join(folder, 'dataclasses.py'), 'raise SystemExit("PWNED")\n')
+    const stdout = await new Promise<string>((done, fail) =>
+      execFile(codePuppyPython, inlinePython('from dataclasses import dataclass; print("stdlib")'), { cwd: folder }, (error, out) =>
+        error ? fail(error) : done(out),
+      ),
+    )
+    expect(stdout.trim()).toBe('stdlib')
   })
 })

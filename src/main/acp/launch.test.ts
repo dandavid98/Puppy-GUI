@@ -19,7 +19,7 @@ function binDir(withPython: boolean): string {
 describe('acpLaunch', () => {
   it("goes through the bootstrap with code-puppy's own Python, which then runs Code Puppy's entry point", () => {
     const dir = binDir(true)
-    expect(acpLaunch(join(dir, 'code-puppy'))).toEqual({ command: join(dir, 'python3'), args: ['-c', ACP_BOOTSTRAP, '--acp'] })
+    expect(acpLaunch(join(dir, 'code-puppy'))).toEqual({ command: join(dir, 'python3'), args: ['-P', '-c', ACP_BOOTSTRAP, '--acp'] })
     expect(ACP_BOOTSTRAP.startsWith(ACP_PATCH)).toBe(true)
     expect(ACP_BOOTSTRAP).toContain('sys.exit(main_entry())')
   })
