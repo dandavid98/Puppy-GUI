@@ -23,6 +23,9 @@ type Events = {
   permissionRequest: [PermissionPrompt]
 }
 
+/** Before its first start, and again once stopped: "starts when next used", which is not an error. */
+const IDLE: AgentStatus = { state: 'starting' }
+
 /**
  * One long-lived `code-puppy --acp` process and its ACP connection, started IN
  * the folder it serves (see AgentPool for why that matters). Every
@@ -30,10 +33,14 @@ type Events = {
  * Code Puppy's start-up cost once per folder, not per chat.
  */
 export class PuppyAgent extends EventEmitter<Events> implements Agent {
+  /** How long Code Puppy gets to answer `initialize` before we call it stuck (it can hang off the VPN). */
+  startTimeoutMs = 90_000
+  /** How long a stopped Code Puppy gets to exit on SIGTERM before it is killed outright. */
+  stopGraceMs = 3_000
   private child: ChildProcess | null = null
   private connection: ClientConnection | null = null
   private connecting: Promise<ClientContext> | null = null
-  private current: AgentStatus = { state: 'starting' }
+  private current: AgentStatus = IDLE
   /** Bumped by stop(), so a boot still waiting on `beforeStart` knows not to go ahead. */
   private generation = 0
   private readonly permissions: PermissionBroker
@@ -59,11 +66,18 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
 
   /** A ready ACP context, booting code-puppy on first use (or after a crash). */
   context(): Promise<ClientContext> {
-    this.connecting ??= this.boot().catch((error: unknown) => {
-      this.stop()
-      this.setStatus({ state: 'error', message: error instanceof Error ? error.message : String(error) })
-      throw error
-    })
+    if (!this.connecting) {
+      const attempt: Promise<ClientContext> = this.boot().catch((error: unknown) => {
+        // Only the current attempt may tear down: one abandoned by restart() fails
+        // late (its connection was closed under it) and must not kill its successor.
+        if (this.connecting === attempt) {
+          this.stop()
+          this.setStatus({ state: 'error', message: error instanceof Error ? error.message : String(error) })
+        }
+        throw error
+      })
+      this.connecting = attempt
+    }
     return this.connecting
   }
 
@@ -77,10 +91,20 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
     this.generation++
     this.child = null
     this.connecting = null
+    this.current = IDLE // quietly: whoever stopped us reports what happens next (an error, or a restart)
     this.permissions.cancelAll()
     this.connection?.close()
     this.connection = null
-    child?.kill()
+    if (child) this.terminate(child)
+  }
+
+  /** SIGTERM, then SIGKILL if it is still around after the grace period: a stuck Code Puppy must not outlive a restart. */
+  private terminate(child: ChildProcess): void {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    const kill = setTimeout(() => child.kill('SIGKILL'), this.stopGraceMs)
+    kill.unref() // never keep the app alive just to finish a kill
+    child.once('exit', () => clearTimeout(kill))
+    child.kill()
   }
 
   answerPermission(requestId: string, optionId: string | null): void {
@@ -106,6 +130,12 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
     const log = createWriteStream(this.logPath, { flags: 'a' })
     log.write(`\n--- code-puppy started in ${this.folder} ---\n`)
     child.stderr.pipe(log)
+    // stderr's end closes the log, but a failed spawn never ends it: close on 'error' too.
+    const closeLog = () => {
+      if (!log.writableEnded) log.end()
+    }
+    child.once('close', closeLog)
+    child.once('error', closeLog)
     child.once('error', (error) => this.onChildGone(child, `Could not start Code Puppy: ${error.message}`))
     child.once('exit', (code, signal) =>
       this.onChildGone(child, `Code Puppy stopped unexpectedly (${signal ?? `exit code ${code}`}).`),
@@ -124,11 +154,16 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
     this.connection = app.connect(stream)
     const context = this.connection.agent
     // Code Puppy does its own file I/O and shell; we only host approvals.
-    await context.request('initialize', {
-      protocolVersion: PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: 'puppy-desktop', version: this.version },
-    })
+    await withTimeout(
+      context.request('initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientInfo: { name: 'puppy-desktop', version: this.version },
+      }),
+      this.startTimeoutMs,
+      'Code Puppy took too long to start. Check that you are on the VPN or Eagle WiFi, then Restart.',
+    )
+    if (generation !== this.generation) throw new Error('Code Puppy was stopped before it started.')
     this.setStatus({ state: 'ready' })
     return context
   }
@@ -144,4 +179,13 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
     this.current = status
     this.emit('status', status)
   }
+}
+
+/** `promise`, or a rejection with `message` once `ms` have passed. */
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(message)), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
