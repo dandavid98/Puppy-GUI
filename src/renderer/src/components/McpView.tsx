@@ -82,17 +82,20 @@ export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog
       >
         {mcp?.servers.length ? (
           <ul aria-label="Your servers" className="divide-y divide-line">
-            {mcp.servers.map((server) => (
-              <li key={server.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <div className="min-w-0 flex-1">
-                  <Switch label={server.displayName} description={usedBy(packsUsing(packs, server.id), server.enabled)} checked={server.enabled} onChange={(enabled) => void attempt(() => setServerEnabled(server.id, enabled))} />
-                  <ServerStatusLine status={checks?.find((check) => check.id === server.id)?.status} onSignIn={signInNow} signingIn={signingIn} />
-                </div>
-                <button type="button" onClick={() => void attempt(() => removeServer(server.id))} aria-label={`Remove ${server.displayName}`} title="Remove" className="rounded-md p-1.5 text-muted hover:bg-raised hover:text-danger">
-                  <Trash2 size={15} aria-hidden />
-                </button>
-              </li>
-            ))}
+            {mcp.servers.map((server) => {
+              const standing = checks?.find((check) => check.id === server.id)
+              return (
+                <li key={server.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <Switch label={server.displayName} description={usedBy(packsUsing(packs, server.id), server.enabled)} checked={server.enabled} onChange={(enabled) => void attempt(() => setServerEnabled(server.id, enabled))} />
+                    <ServerStatusLine status={standing?.status} host={standing?.host} onSignIn={signInNow} signingIn={signingIn} />
+                  </div>
+                  <button type="button" onClick={() => void attempt(() => removeServer(server.id))} aria-label={`Remove ${server.displayName}`} title="Remove" className="rounded-md p-1.5 text-muted hover:bg-raised hover:text-danger">
+                    <Trash2 size={15} aria-hidden />
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         ) : (
           <p className="text-sm text-muted">None yet. Add one from the marketplace or the catalog below.</p>

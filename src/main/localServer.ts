@@ -1,5 +1,7 @@
+import { lookup } from 'node:dns/promises'
 import { connect } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { ReachResult } from '@shared/mcpStatus'
 
 export function canConnect(host: string, port: number, timeoutMs = 800): Promise<boolean> {
   return new Promise((done) => {
@@ -14,16 +16,22 @@ export function canConnect(host: string, port: number, timeoutMs = 800): Promise
   })
 }
 
-/** Does something answer at this address? False for anything that is not an address, and for a name that does not resolve (off the VPN). */
-export async function canReachUrl(url: string, timeoutMs = 3_000): Promise<boolean> {
+/** What asking an address showed (see ReachResult): told apart, because "the name does not exist" and "nothing answered" have different fixes. */
+export async function reachUrl(url: string, timeoutMs = 3_000): Promise<ReachResult> {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return false
+    return 'unknown-host'
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '')
+  try {
+    await lookup(host)
+  } catch {
+    return 'unknown-host'
   }
   const port = Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80)
-  return canConnect(parsed.hostname.replace(/^\[|\]$/g, ''), port, timeoutMs)
+  return (await canConnect(host, port, timeoutMs)) ? 'answers' : 'no-answer'
 }
 
 interface WaitOptions {

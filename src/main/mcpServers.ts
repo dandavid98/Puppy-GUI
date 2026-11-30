@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { McpServer } from '@agentclientprotocol/sdk'
 import { catalogIdOf, catalogServerId, type McpCatalogEntry, type McpListing, type McpSource, type McpState } from '@shared/api'
-import type { McpServerCheck, McpServerStatus } from '@shared/mcpStatus'
+import type { McpServerCheck, McpServerStatus, ReachResult } from '@shared/mcpStatus'
 import { readJson, writeJsonAtomic } from './jsonFile'
 import { readToken } from './jwt'
 import type { Catalog, CatalogTemplate } from './mcpCatalog'
@@ -107,8 +107,8 @@ export interface McpSources {
   vault: McpVault
   /** Where a remote server really lives (see redirects.ts). */
   resolveUrl?: (url: string) => Promise<string>
-  /** Does a remote server's address answer? (The network, and so the VPN, in one question.) */
-  reach: (url: string) => Promise<boolean>
+  /** What asking a remote server's address shows: it answers, its name does not exist, or nothing answers. */
+  reach: (url: string) => Promise<ReachResult>
 }
 
 export class McpService extends EventEmitter<{ changed: [McpState] }> {
@@ -226,16 +226,27 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
 
   /**
    * How each saved server stands right now (see McpServerStatus), switched on or not: whether a chat that asked for it would
-   * really get its tools. Reads the saved sign-in (never opens a browser, never spends anything) and asks each address whether it answers.
+   * really get its tools. Reads the saved sign-in (never opens a browser, never spends anything) and asks each address what it shows.
+   *
+   * It says only what it saw. A name that does not exist is the VPN's fault only if the other names do not exist either: when the
+   * others answer, the network is fine and the address is the problem.
    */
   async check(): Promise<McpServerCheck[]> {
     const token = this.servers.some((server) => server.variables.includes(TOKEN_VARIABLE)) ? await this.freshToken() : null
-    return Promise.all(this.servers.map(async (server) => ({ id: server.id, displayName: server.displayName, status: await this.statusOf(server, token) })))
+    const shown = await Promise.all(this.servers.map((server) => (server.type === 'stdio' ? null : this.sources.reach(server.url).catch((): ReachResult => 'no-answer'))))
+    const networkUp = shown.includes('answers')
+    return this.servers.map((server, index) => ({
+      id: server.id,
+      displayName: server.displayName,
+      status: this.statusOf(server, shown[index], networkUp, token),
+      ...(server.type !== 'stdio' && { host: new URL(server.url).hostname }),
+    }))
   }
 
-  private async statusOf(server: StoredMcpServer, token: string | null): Promise<McpServerStatus> {
-    // The network comes first: signing in cannot help a server that does not answer.
-    if (server.type !== 'stdio' && !(await this.sources.reach(server.url).catch(() => false))) return 'unreachable'
+  private statusOf(server: StoredMcpServer, shown: ReachResult | null, networkUp: boolean, token: string | null): McpServerStatus {
+    // The address comes first: signing in cannot help a server that is not there.
+    if (shown === 'unknown-host') return networkUp ? 'wrong-address' : 'offline'
+    if (shown === 'no-answer') return 'unreachable'
     const values = this.valuesOf(server, token)
     const missing = server.variables.filter((name) => !values[name])
     if (missing.includes(TOKEN_VARIABLE)) return 'needs-sign-in'

@@ -88,7 +88,7 @@ const cipher: Cipher = {
   decryptString: (sealed) => [...sealed.toString()].reverse().join(''),
 }
 
-function setup({ market = fakeMarket().market, catalog = fakeCatalog().catalog, now = Date.now, reach = (async () => true) as McpSources['reach'] } = {}) {
+function setup({ market = fakeMarket().market, catalog = fakeCatalog().catalog, now = Date.now, reach = (async () => 'answers') as McpSources['reach'] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'puppy-mcp-'))
   const paths = { servers: join(dir, 'mcp-servers.json'), secrets: join(dir, 'mcp-secrets.json') }
   const make = () => new McpService(paths.servers, { market, catalog, reach, vault: new McpVault(paths.secrets, cipher) }, now)
@@ -168,7 +168,7 @@ describe('McpService: marketplace', () => {
   it('saves the address a server redirects to, since Code Puppy does not follow redirects', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'puppy-mcp-'))
     const service = new McpService(join(dir, 'mcp-servers.json'), {
-      reach: async () => true,
+      reach: async () => 'answers',
       market: fakeMarket().market,
       catalog: fakeCatalog().catalog,
       vault: new McpVault(join(dir, 's.json'), cipher),
@@ -309,7 +309,7 @@ describe('McpService: catalog', () => {
     const { service, paths, make } = setup()
     await service.addFromCatalog('github', { GITHUB_TOKEN: KEY })
     writeFileSync(paths.secrets, JSON.stringify({ 'catalog:github': { GITHUB_TOKEN: '!!!' } }))
-    const unreadable = new McpService(paths.servers, { reach: async () => true, market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
+    const unreadable = new McpService(paths.servers, { reach: async () => 'answers', market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
     expect(await unreadable.sessionServers()).toEqual([])
     make().remove('catalog:github')
     expect(readFileSync(paths.secrets, 'utf8')).not.toContain('catalog:github')
@@ -321,7 +321,7 @@ describe('McpService: how each saved server stands (check)', () => {
 
   it('says reachable when the user is signed in and the address answers, and local for a server that runs on this Mac', async () => {
     const asked: string[] = []
-    const { service } = setup({ reach: async (url) => (asked.push(url), true) })
+    const { service } = setup({ reach: async (url) => (asked.push(url), 'answers') })
     await service.add('one')
     await service.addFromCatalog('filesystem', {})
     expect(await statuses(service)).toEqual({ one: 'reachable', 'catalog:filesystem': 'local' })
@@ -334,14 +334,37 @@ describe('McpService: how each saved server stands (check)', () => {
     expect(await statuses(service)).toEqual({ one: 'needs-sign-in' })
   })
 
-  it("says it cannot be reached when the address does not answer, signed in or not, and when the probe itself fails", async () => {
-    const down = setup({ reach: async () => false })
-    await down.service.add('one')
-    expect(await statuses(down.service)).toEqual({ one: 'unreachable' })
+  it("blames the address, not the VPN, when its name does not exist while the others' names do", async () => {
+    const { service } = setup({ reach: async (url) => (url.includes('two') ? 'unknown-host' : 'answers') })
+    await service.add('one')
+    await service.add('two')
+    expect(await service.check()).toEqual([
+      { id: 'one', displayName: 'ONE', status: 'reachable', host: 'one.walmart.com' },
+      { id: 'two', displayName: 'TWO', status: 'wrong-address', host: 'two.walmart.com' },
+    ])
+  })
 
-    const broken = setup({ market: fakeMarket({ token: null, expiresAt: null }).market, reach: async () => Promise.reject(new Error('ENOTFOUND')) })
+  it('only points at the network when nothing at all answers, not even the other addresses', async () => {
+    const { service } = setup({ reach: async () => 'unknown-host' })
+    await service.add('one')
+    await service.add('two')
+    expect((await service.check()).map(({ status }) => status)).toEqual(['offline', 'offline'])
+  })
+
+  it('says it does not answer when the name exists but nothing accepts a connection, and when asking itself fails', async () => {
+    const closed = setup({ reach: async () => 'no-answer' })
+    await closed.service.add('one')
+    expect((await closed.service.check()).map(({ status }) => status)).toEqual(['unreachable'])
+
+    const broken = setup({ reach: async () => Promise.reject(new Error('boom')) })
     await broken.service.add('one')
-    expect(await statuses(broken.service)).toEqual({ one: 'unreachable' }) // off the network comes first: signing in cannot help that
+    expect((await broken.service.check()).map(({ status }) => status)).toEqual(['unreachable'])
+  })
+
+  it('judges the address before the sign-in: signing in cannot help a server that is not there', async () => {
+    const { service } = setup({ market: fakeMarket({ token: null, expiresAt: null }).market, reach: async () => 'no-answer' })
+    await service.add('one')
+    expect((await service.check()).map(({ status }) => status)).toEqual(['unreachable'])
   })
 
   it('says a key is missing when one that was saved can no longer be read', async () => {
@@ -356,8 +379,8 @@ describe('McpService: how each saved server stands (check)', () => {
     await service.add('one')
     await service.ensure(['two']) // a pack's: saved switched off
     expect(await service.check()).toEqual([
-      { id: 'one', displayName: 'ONE', status: 'reachable' },
-      { id: 'two', displayName: 'TWO', status: 'reachable' },
+      { id: 'one', displayName: 'ONE', status: 'reachable', host: 'one.walmart.com' },
+      { id: 'two', displayName: 'TWO', status: 'reachable', host: 'two.walmart.com' },
     ])
   })
 

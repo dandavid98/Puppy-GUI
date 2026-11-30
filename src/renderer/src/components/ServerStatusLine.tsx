@@ -1,4 +1,4 @@
-import { CircleCheck, KeyRound, Laptop, LoaderCircle, TriangleAlert, WifiOff, type LucideIcon } from 'lucide-react'
+import { CircleCheck, KeyRound, Laptop, LoaderCircle, MapPinOff, TriangleAlert, WifiOff, type LucideIcon } from 'lucide-react'
 import { STATUS_DETAIL, STATUS_LABEL, type PackSourceStatus } from '@shared/mcpStatus'
 import { BUTTON } from './ui/Page'
 
@@ -7,6 +7,8 @@ const LOOK: Record<PackSourceStatus, { icon: LucideIcon; problem: boolean }> = {
   local: { icon: Laptop, problem: false },
   'needs-sign-in': { icon: KeyRound, problem: true },
   'needs-setup': { icon: TriangleAlert, problem: true },
+  'wrong-address': { icon: MapPinOff, problem: true },
+  offline: { icon: WifiOff, problem: true },
   unreachable: { icon: WifiOff, problem: true },
   'not-added': { icon: TriangleAlert, problem: true },
 }
@@ -14,13 +16,15 @@ const LOOK: Record<PackSourceStatus, { icon: LucideIcon; problem: boolean }> = {
 interface Props {
   /** Undefined while it is still being checked. */
   status: PackSourceStatus | undefined
+  /** The name it is reached at: shown with a failure, so the user can see exactly what was tried. */
+  host?: string
   /** Given, a server that needs the sign-in gets a button for it. */
   onSignIn?: () => void
   signingIn?: boolean
 }
 
 /** One server's standing, in words and an icon (never colour alone), with the way out when there is one. */
-export function ServerStatusLine({ status, onSignIn, signingIn = false }: Props) {
+export function ServerStatusLine({ status, host, onSignIn, signingIn = false }: Props) {
   if (!status) {
     return (
       <p className="mt-1 flex items-center gap-1.5 text-xs text-muted" role="status">
@@ -33,7 +37,7 @@ export function ServerStatusLine({ status, onSignIn, signingIn = false }: Props)
   return (
     <p className={`mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs ${problem ? 'text-danger' : 'text-muted'}`} title={STATUS_DETAIL[status]}>
       <Icon size={13} aria-hidden />
-      <span>{STATUS_LABEL[status]}</span>
+      <span>{(status === 'wrong-address' || status === 'unreachable') && host ? `${STATUS_LABEL[status]}: ${host}` : STATUS_LABEL[status]}</span>
       {onSignIn && (status === 'needs-sign-in' || status === 'not-added') && (
         <button type="button" onClick={onSignIn} disabled={signingIn} className={`${BUTTON} ml-1 px-2 py-0.5 text-xs`}>
           {signingIn ? 'Signing in...' : 'Sign in'}

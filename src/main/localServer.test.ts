@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { canReachUrl, waitForServer, withoutFramingBlocks } from './localServer'
+import { reachUrl, waitForServer, withoutFramingBlocks } from './localServer'
 
 describe('withoutFramingBlocks', () => {
   it('drops X-Frame-Options whatever its casing', () => {
@@ -49,18 +49,18 @@ describe('waitForServer', () => {
   })
 })
 
-describe('canReachUrl', () => {
+describe('reachUrl', () => {
   let open: Server | undefined
   afterEach(() => open?.close())
 
-  it('says yes for an address something answers on, and no for one nothing does, or that is not an address', async () => {
+  it("says what it saw: it answers, the name does not exist, or the name exists but nothing answers", async () => {
     open = createServer().listen(0, '127.0.0.1')
     await new Promise((done) => open!.once('listening', done))
     const { port } = open.address() as { port: number }
-    expect(await canReachUrl(`http://127.0.0.1:${port}/mcp`)).toBe(true)
+    expect(await reachUrl(`http://127.0.0.1:${port}/mcp`)).toBe('answers')
     open.close()
-    expect(await canReachUrl(`http://127.0.0.1:${port}/mcp`)).toBe(false) // closed again
-    expect(await canReachUrl('not a url')).toBe(false)
-    expect(await canReachUrl('https://this-name-does-not-exist.invalid/mcp', 2_000)).toBe(false) // does not resolve: the off-the-VPN case
+    expect(await reachUrl(`http://127.0.0.1:${port}/mcp`)).toBe('no-answer') // a real address, closed again
+    expect(await reachUrl('https://this-name-does-not-exist.invalid/mcp', 2_000)).toBe('unknown-host') // DNS has never heard of it
+    expect(await reachUrl('not a url')).toBe('unknown-host')
   })
 })

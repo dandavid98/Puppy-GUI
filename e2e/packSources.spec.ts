@@ -4,7 +4,7 @@ import { expect, sendAndWait, shot, test, useApp } from './fixtures'
 // these checks hold whichever way it is. (Nothing here presses "Sign in": that opens a real browser sign-in.)
 const { page } = useApp()
 
-const STANDINGS = ['Reachable', 'Runs on this Mac', 'Sign in needed', 'Needs setup', "Can't reach it (VPN?)"]
+const STANDINGS = ['Reachable', 'Runs on this Mac', 'Sign in needed', 'Needs setup', 'Address not found', 'Offline: nothing answers', "Doesn't answer"]
 const USABLE = ['Reachable', 'Runs on this Mac']
 const servers = () => page().getByRole('list', { name: 'Your servers' }).getByRole('listitem')
 const banner = () => page().getByRole('alert').filter({ hasText: "can't use" })
@@ -45,7 +45,7 @@ test('the pack chat says so when it cannot use some of its servers, and says not
   await page().getByRole('navigation', { name: 'Recent conversations' }).getByRole('listitem').first().getByRole('button').first().click()
   if (out.length) {
     await expect(banner()).toBeVisible({ timeout: 60_000 })
-    await expect(banner()).toContainText(`Seller Insights can't use ${out.length === rows.length ? `none of its ${rows.length}` : `${out.length} of its ${rows.length}`} data sources`)
+    await expect(banner()).toContainText(`Seller Insights can't use ${out.length === rows.length ? `any of its ${rows.length}` : `${out.length} of its ${rows.length}`} data sources`)
     for (const row of out) await expect(banner()).toContainText(row.name)
     if (out.some((row) => row.standing === 'Sign in needed')) await expect(banner().getByRole('button', { name: 'Sign in' })).toBeVisible()
     await expect(banner().getByRole('button', { name: 'Check again' })).toBeVisible()

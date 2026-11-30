@@ -16,8 +16,8 @@ describe('packsUsing', () => {
 
 describe('packSources', () => {
   it('lists what the pack lists, in its order, and calls a server that was never saved not-added', () => {
-    const sources = packSources(pack('P', ['a', 'b', 'c']), [check('c', 'reachable'), check('a', 'unreachable')])
-    expect(sources.map(({ id, status }) => [id, status])).toEqual([['a', 'unreachable'], ['b', 'not-added'], ['c', 'reachable']])
+    const sources = packSources(pack('P', ['a', 'b', 'c']), [check('c', 'reachable'), check('a', 'wrong-address')])
+    expect(sources.map(({ id, status }) => [id, status])).toEqual([['a', 'wrong-address'], ['b', 'not-added'], ['c', 'reachable']])
   })
 })
 
@@ -28,20 +28,27 @@ describe('packSourcesProblem', () => {
   })
 
   it('counts and names what is out, and says whether signing in would help', () => {
-    const sources = packSources(pack('Seller Insights', ['a', 'b', 'c']), [check('a', 'reachable'), check('b', 'needs-sign-in'), check('c', 'unreachable')])
+    const sources = packSources(pack('Seller Insights', ['a', 'b', 'c']), [check('a', 'reachable'), check('b', 'needs-sign-in'), check('c', 'wrong-address')])
     const problem = packSourcesProblem('Seller Insights', sources)
-    expect(problem?.text).toBe("Seller Insights can't use 2 of its 3 data sources right now, so it answers without them: B (sign-in needed), C (can't reach it). If you're not on the Walmart VPN (or Eagle WiFi), connect first.")
+    expect(problem?.text).toBe("Seller Insights can't use 2 of its 3 data sources right now, so it answers without them: B (sign-in needed), C (its address does not exist).")
     expect(problem?.signIn).toBe(true)
   })
 
   it('says none when all of them are out, and does not offer a sign-in that cannot help', () => {
     const problem = packSourcesProblem('P', packSources(pack('P', ['a', 'b']), [check('a', 'unreachable'), check('b', 'needs-setup')]))
-    expect(problem?.text).toContain('none of its 2 data sources')
-    expect(problem?.text).toContain('A (can\'t reach it), B (needs setup)')
+    expect(problem?.text).toContain("can't use any of its 2 data sources")
+    expect(problem?.text).toContain("A (doesn't answer), B (needs setup)")
+    expect(problem?.text).not.toContain('VPN') // nothing says the VPN is the cause
     expect(problem?.signIn).toBe(false)
   })
 
   it('offers a sign-in for a server that could not even be added', () => {
     expect(packSourcesProblem('P', packSources(pack('P', ['a']), []))?.signIn).toBe(true)
+  })
+
+  it('mentions the VPN only when nothing at all answers', () => {
+    const problem = packSourcesProblem('P', packSources(pack('P', ['a', 'b']), [check('a', 'offline'), check('b', 'offline')]))
+    expect(problem?.text).toContain('Walmart VPN')
+    expect(packSourcesProblem('P', packSources(pack('P', ['a']), [check('a', 'wrong-address')]))?.text).not.toContain('VPN')
   })
 })
