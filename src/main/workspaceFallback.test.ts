@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { ContentBlock, PromptResponse, SessionNotification } from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'vitest'
 import type { ModelFallbackSettings, ModelSwitch } from '@shared/api'
+import type { ModelCosts } from '@shared/fallbackChoice'
 import { RUN_FAILED } from '@shared/usageLimit'
 import type { AgentPool } from './acp/agentPool'
 import { ModelFallback, RETRY_NOTE } from './modelFallback'
@@ -14,7 +15,7 @@ import { Workspace } from './workspace'
 
 const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
-const ON: ModelFallbackSettings = { enabled: true, main: OPUS, secondary: SONNET }
+const ON: ModelFallbackSettings = { automatic: false, enabled: true, main: OPUS, secondary: SONNET }
 
 /** What Code Puppy streams when the gateway says Opus is spent (word for word from its error log). */
 const OPUS_SPENT = `${RUN_FAILED}: status_code: 402, model_name: ${OPUS}, body: {'error': {'message': "Large-model token quota exceeded for job family 'DATA ANALYTICS'. Used 25218996/25000000 large-model tokens this period. Try again in 173 minutes.", 'type': 'rate_limit_error'}}`
@@ -29,7 +30,7 @@ type Turn = { says?: string; usesTool?: boolean; stopReason: PromptResponse['sto
  * Its models work like the real one's: `model` is the process's (the default), and with Puppy's
  * bootstrap a chat can have its own, which it confirms. Without the bootstrap it ignores that option.
  */
-function setup({ settings = ON, model = OPUS, turns, switchFails = false, bootstrap = true }: { settings?: ModelFallbackSettings; model?: string; turns: Turn[]; switchFails?: boolean; bootstrap?: boolean }) {
+function setup({ settings = ON, model = OPUS, turns, switchFails = false, bootstrap = true, costs }: { settings?: ModelFallbackSettings; model?: string; turns: Turn[]; switchFails?: boolean; bootstrap?: boolean; costs?: ModelCosts }) {
   const dir = mkdtempSync(join(tmpdir(), 'puppy-fallback-'))
   const pool = new EventEmitter()
   const toWindow: SessionNotification[] = []
@@ -68,7 +69,7 @@ function setup({ settings = ON, model = OPUS, turns, switchFails = false, bootst
   }
   Object.assign(pool, { forFolder: () => ({ context: async () => context }), folders: () => [], cancelPermissions: () => undefined })
 
-  const fallback = new ModelFallback(() => settings, (sessionId) => workspace.modelOf(sessionId), (notification) => toWindow.push(notification))
+  const fallback = new ModelFallback(() => settings, (sessionId) => workspace.modelOf(sessionId), (notification) => toWindow.push(notification), costs && (() => costs))
   pool.on('sessionUpdate', (notification: SessionNotification) => fallback.route(notification))
   const workspace: Workspace = new Workspace(
     pool as unknown as AgentPool,
@@ -213,5 +214,94 @@ describe('when it should not switch', () => {
     expect(heard(env)).toEqual([`${RUN_FAILED}: Connection error.`])
     expect(env.prompts).toHaveLength(1)
     expect(env.switches).toEqual([])
+  })
+})
+
+describe('a turn that runs into a usage limit, with nothing set up', () => {
+  const HAIKU = 'claude-haiku-5-5'
+  const AUTO: ModelFallbackSettings = { automatic: true, enabled: false, main: null, secondary: null }
+  // What the models cost, as the quota service reads it: Opus is in the large tier, Sonnet is not, Haiku is free.
+  const costs: ModelCosts = { names: [OPUS, SONNET, HAIKU], burnRates: { [OPUS]: 1, [SONNET]: 0.58, [HAIKU]: 0 } }
+
+  it('carries on with the best model that still has quota, with no model chosen by the user', async () => {
+    const env = setup({ settings: AUTO, costs, turns: [{ says: OPUS_SPENT, stopReason: 'refusal' }, { says: 'Done.', stopReason: 'end_turn' }] })
+    const sessionId = await startChat(env)
+
+    const result = await env.workspace.prompt(sessionId, 'Please tidy the readme.')
+
+    expect(result.stopReason).toBe('end_turn')
+    expect(env.runsOn(sessionId)).toBe(SONNET)
+    expect(env.switches).toEqual([{ sessionId, from: OPUS, to: SONNET }])
+    expect(heard(env)).toEqual(['Done.']) // the window never saw the 402
+    expect(env.text(1)).toBe('Please tidy the readme.')
+  })
+
+  it('goes on to another model when the replacement is out too, and the work still gets done', async () => {
+    const env = setup({
+      settings: AUTO,
+      costs,
+      turns: [{ usesTool: true, says: OPUS_SPENT, stopReason: 'refusal' }, { says: SONNET_SPENT, stopReason: 'refusal' }, { says: 'Finished.', stopReason: 'end_turn' }],
+    })
+    const sessionId = await startChat(env)
+
+    const result = await env.workspace.prompt(sessionId, 'Rename the helper everywhere.')
+
+    expect(result.stopReason).toBe('end_turn')
+    expect(env.runsOn(sessionId)).toBe(HAIKU) // the standard quota was spent too, so only a free model could answer
+    expect(env.switches).toEqual([{ sessionId, from: OPUS, to: SONNET }, { sessionId, from: SONNET, to: HAIKU }])
+    expect(heard(env)).toEqual(['Finished.'])
+    expect(env.prompts).toHaveLength(3)
+    expect(env.text(2)).toBe(RETRY_NOTE) // every model after the first is told some of the work may be done
+  })
+
+  it('shows the error, once, when there is nothing left to carry on with', async () => {
+    const env = setup({ settings: AUTO, costs: { names: [OPUS], burnRates: { [OPUS]: 1 } }, turns: [{ says: OPUS_SPENT, stopReason: 'refusal' }] })
+    const sessionId = await startChat(env)
+    expect((await env.workspace.prompt(sessionId, 'Hello')).stopReason).toBe('refusal')
+    expect(heard(env)).toEqual([OPUS_SPENT])
+    expect(env.switches).toEqual([])
+    expect(env.runsOn(sessionId)).toBe(OPUS)
+  })
+
+  it('shows the error when it was turned off', async () => {
+    const env = setup({ settings: { ...AUTO, automatic: false }, costs, turns: [{ says: OPUS_SPENT, stopReason: 'refusal' }] })
+    const sessionId = await startChat(env)
+    await env.workspace.prompt(sessionId, 'Hello')
+    expect(heard(env)).toEqual([OPUS_SPENT])
+    expect(env.switches).toEqual([])
+  })
+
+  it('stops after a few switches instead of chasing a spent quota for ever', async () => {
+    const free = ['f1', 'f2', 'f3', 'f4', 'f5']
+    const many: ModelCosts = { names: [OPUS, ...free], burnRates: { [OPUS]: 1, ...Object.fromEntries(free.map((name) => [name, 0])) } }
+    const spent = (model: string) => ({ says: `${RUN_FAILED}: status_code: 402, model_name: ${model}, body: Large-model token quota exceeded`, stopReason: 'refusal' as const })
+    const env = setup({ settings: AUTO, costs: many, turns: [spent(OPUS), spent('f1'), spent('f2'), spent('f3'), spent('f4')] })
+    const sessionId = await startChat(env)
+    expect((await env.workspace.prompt(sessionId, 'Hello')).stopReason).toBe('refusal')
+    expect(env.switches).toHaveLength(4)
+    expect(env.prompts).toHaveLength(5) // the first try and four more
+    expect(heard(env)).toHaveLength(1) // and the last one's error is the one shown
+  })
+
+  it('does not run into the same wall twice: the next message starts on a model that still has quota', async () => {
+    const env = setup({ settings: AUTO, costs, turns: [{ says: OPUS_SPENT, stopReason: 'refusal' }, { says: 'One.', stopReason: 'end_turn' }, { says: 'Two.', stopReason: 'end_turn' }] })
+    const sessionId = await startChat(env)
+    await env.workspace.prompt(sessionId, 'First')
+    expect(env.prompts).toHaveLength(2) // refused once, then answered
+    await env.workspace.prompt(sessionId, 'Second')
+    expect(env.prompts).toHaveLength(3) // the chat stayed on the model that works
+    expect(env.runsOn(sessionId)).toBe(SONNET)
+  })
+
+  it('moves a new chat off a model known to be out before sending anything', async () => {
+    const env = setup({ settings: AUTO, costs, turns: [{ says: OPUS_SPENT, stopReason: 'refusal' }, { says: 'One.', stopReason: 'end_turn' }, { says: 'Two.', stopReason: 'end_turn' }] })
+    const first = await startChat(env)
+    await env.workspace.prompt(first, 'First') // learns that Opus is out
+    const second = (await env.workspace.create('chat')).sessionId // a new chat starts on the default model: Opus
+    expect(env.workspace.modelOf(second)).toBe(OPUS)
+    await env.workspace.prompt(second, 'Hello')
+    expect(env.prompts).toHaveLength(3) // no refused try this time
+    expect(env.runsOn(second)).toBe(SONNET)
+    expect(env.switches.map((change) => change.sessionId)).toEqual([first, second]) // and it says so, as it did the first time
   })
 })

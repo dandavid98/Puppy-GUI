@@ -33,8 +33,9 @@ function ModelField({ label, hint, value, choices, onChange }: FieldProps) {
 }
 
 /**
- * Opt-in: when the main model runs out of usage in the middle of a request, Puppy carries on
- * with the secondary one. Off until switched on, and inert until both models are chosen.
+ * When the model a chat is using runs out of usage in the middle of a request, Puppy carries on in the same chat.
+ * By default it chooses the model itself; the user's own main and secondary model are the opt-in alternative,
+ * and inert until both are chosen.
  */
 export function FallbackSettings({ fallback, model, onChange }: Props) {
   const choices = model ? modelChoices(model).map((choice) => ({ value: choice.value, label: choice.name, description: choice.description })) : []
@@ -50,8 +51,14 @@ export function FallbackSettings({ fallback, model, onChange }: Props) {
   return (
     <div className="space-y-5">
       <Switch
-        label="Switch models automatically"
-        description="Off by default. When your main model runs out of usage partway through a request, Puppy carries on with your second model instead of stopping."
+        label="Keep going when a model runs out"
+        description="On by default. When the model a chat is using runs out of usage partway through a request, Puppy carries on in the same chat with a model that still has usage (and another, if that one is out too), and tells you which. Nothing to set up."
+        checked={fallback.automatic}
+        onChange={(automatic) => onChange({ ...fallback, automatic })}
+      />
+      <Switch
+        label="Choose my own models"
+        description="Instead of letting Puppy pick, carry on from your main model to your second one, and nowhere else."
         checked={fallback.enabled}
         onChange={(enabled) => onChange({ ...fallback, enabled })}
       />

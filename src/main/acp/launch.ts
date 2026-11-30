@@ -200,7 +200,12 @@ def install_session_models():
         if model is not None and model not in (load_model_names() or []):
             raise ValueError(f"No such model: {model}")
         # The agent's own model comes before the process-wide one, and each run builds from it.
+        before = session.agent.get_model_name()
         session.agent.set_runtime_model_name_override(model)
+        if session.agent.get_model_name() != before:
+            # ... but a run reuses the agent it built for the model it had, so that one has to go, as when Code Puppy
+            # switches models itself: without this a chat that has already run (or failed) once keeps answering on its old model.
+            session.agent._code_generation_agent = None
         meta = {"puppy": {"model": model}}
         return SetSessionConfigOptionResponse.model_validate({"configOptions": session_config.config_options() or None, "_meta": meta})
 

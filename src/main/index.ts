@@ -135,13 +135,18 @@ void app.whenReady().then(() => {
   const levels = new PermissionLevels()
   const agents = new AgentPool((folder) => new PuppyAgent(locateCodePuppy, folder, info.logPath, info.version, () => agentChosen, (sessionId) => levels.get(sessionId)), chatDir)
   const index = new SessionIndex(join(data, 'sessions.json'))
-  const fallback = new ModelFallback(() => settings.get().modelFallback, (sessionId) => workspace.modelOf(sessionId), (notification) => mainWindow?.webContents.send(Push.sessionUpdate, notification))
+  // The user's real quota, read through code-puppy's own Python (never touching their token).
+  const quota = new QuotaService(python)
+  const fallback = new ModelFallback(
+    () => settings.get().modelFallback,
+    (sessionId) => workspace.modelOf(sessionId),
+    (notification) => mainWindow?.webContents.send(Push.sessionUpdate, notification),
+    () => ({ names: workspace.modelNames(), burnRates: quota.rates }),
+  )
   const packs = new PackService(new PackStore(packPaths(data), BUILTIN_PACKS), new CodePuppyPackMarketplace(python), mcp)
   const workspace: Workspace = new Workspace(agents, index, settings, chatDir, () => readContextLengths(), (include) => mcp.sessionServers(include), levels, fallback, packs)
   const organizer = new Organizer(index, new FolderStore(join(data, 'folders.json')))
 
-  // The user's real quota, read through code-puppy's own Python (never touching their token).
-  const quota = new QuotaService(python)
   workspace.on('turn', () => quota.refreshSoon())
 
   const previewDir = join(data, 'previews')

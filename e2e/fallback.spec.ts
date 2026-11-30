@@ -2,16 +2,23 @@ import { expect, sendAndWait, shot, test, useApp } from './fixtures'
 
 const { app, page } = useApp()
 
-const toggle = () => page().getByRole('switch', { name: 'Switch models automatically' })
+const toggle = () => page().getByRole('switch', { name: 'Choose my own models' })
+const keepGoing = () => page().getByRole('switch', { name: 'Keep going when a model runs out' })
 const field = (name: 'Main model' | 'Secondary model') => page().getByRole('button', { name: new RegExp(`^${name}:`) })
 const settings = () => page().evaluate(() => window.puppy.getSettings())
+/** The sidebar is out of reach while Settings is open; whichever test ran before, leave it. */
+const leaveSettings = async () => {
+  const close = page().getByRole('button', { name: 'Close settings' })
+  if (await close.isVisible()) await close.click()
+}
 
-test('switching models automatically is off until switched on, and asks for both models', async () => {
+test('keeping going is on by itself; choosing your own models is off until switched on, and asks for both', async () => {
   await page().getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page().getByRole('heading', { name: 'Usage limits' })).toBeVisible()
-  await expect(toggle()).toHaveAttribute('aria-checked', 'false') // off by default
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'true') // nothing to set up: a chat that runs out of usage carries on
+  await expect(toggle()).toHaveAttribute('aria-checked', 'false')
   await expect(field('Main model')).toHaveCount(0)
-  expect((await settings()).modelFallback).toEqual({ enabled: false, main: null, secondary: null })
+  expect((await settings()).modelFallback).toEqual({ automatic: true, enabled: false, main: null, secondary: null })
 
   await toggle().click()
   await expect(toggle()).toHaveAttribute('aria-checked', 'true')
@@ -63,8 +70,20 @@ test('turning it off keeps the models, and the setting survives a reload of the 
   await toggle().click() // leave it off, as the user found it
 })
 
+// The default model is used on purpose here, as it is: when its usage is spent (the case this exists for) the chat must carry on by itself,
+// with nothing set up. When it is not spent the chat simply answers, so this passes either way, and proves the point whenever it matters.
+test('a new chat on the default model carries on by itself when that model has run out of usage', async () => {
+  await leaveSettings()
+  await page().getByRole('button', { name: 'New chat' }).click()
+  await sendAndWait(page(), 'Reply with just a short greeting.', { keepModel: true })
+  const log = page().getByRole('log', { name: 'Conversation' })
+  await expect(log.getByText(/agent run failed/i)).toHaveCount(0) // never the raw 402
+  await expect(log.locator('.prose').last()).not.toHaveText('') // and it did answer
+  await shot(page(), 'fallback-carried-on')
+})
+
 test('a chat says so when Puppy switched models for it, in the models\' own names', async () => {
-  await page().getByRole('button', { name: 'Close settings' }).click()
+  await leaveSettings()
   await page().getByRole('button', { name: 'New chat' }).click()
   await sendAndWait(page(), 'Say only the word hi.', { keepModel: true })
   const { sessionId, options } = await page().evaluate(async () => {
@@ -80,8 +99,25 @@ test('a chat says so when Puppy switched models for it, in the models\' own name
     to: 'claude-sonnet-5-5',
   })
   const log = page().getByRole('log', { name: 'Conversation' })
-  await expect(log.getByRole('status').filter({ hasText: 'has reached its usage limit' })).toContainText('Puppy switched this chat to')
-  await expect(log.getByRole('status').filter({ hasText: 'has reached its usage limit' })).toContainText('New chats still start on')
+  // (This chat may well have switched for real too, on a quota that is really spent: so this is the note for the one sent above.)
+  const note = log.getByRole('status').filter({ hasText: 'switched this chat to claude-sonnet-5-5' })
+  await expect(note).toContainText('has reached its usage limit')
+  await expect(note).toContainText('New chats still start on')
   await expect(page().getByRole('button', { name: /^Model:/ })).toHaveAccessibleName(/Sonnet/i) // that chat's picker shows its new model
   await shot(page(), 'fallback-note')
+})
+
+test('keeping going can be turned off, and stays off after a reload', async () => {
+  await leaveSettings()
+  await page().getByRole('button', { name: 'Settings', exact: true }).click()
+  await keepGoing().click()
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'false')
+  expect((await settings()).modelFallback.automatic).toBe(false)
+  await page().reload()
+  await expect(page().getByText('Code Puppy is ready')).toBeVisible({ timeout: 60_000 })
+  await page().getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'false')
+  await keepGoing().click() // leave it on, as the user found it
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'true')
+  await shot(page(), 'fallback-settings-automatic')
 })

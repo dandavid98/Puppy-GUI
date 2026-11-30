@@ -37,11 +37,17 @@ export interface Settings {
 }
 
 /**
- * Off until the user turns it on. When the main model runs out of quota during a turn,
- * Puppy switches to the secondary one and carries on. Both are model names from Code
- * Puppy's list; the feature does nothing until both are chosen, and they differ.
+ * What Puppy does when the model a chat runs on has used up its quota partway through a request.
+ *
+ * `automatic` (on unless turned off): it carries on, in the same chat, with a model that still has
+ * quota, chosen from what each model costs (see @shared/fallbackChoice), and on to another if that one
+ * is out too. Nothing to set up.
+ *
+ * `enabled` with a `main` and a different `secondary` is the user's own say instead: from the main
+ * model to the secondary one, and nowhere else. Both are model names from Code Puppy's list.
  */
 export interface ModelFallbackSettings {
+  automatic: boolean
   enabled: boolean
   main: string | null
   secondary: string | null

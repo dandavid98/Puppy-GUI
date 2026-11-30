@@ -1,7 +1,8 @@
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import type { ModelFallbackSettings } from '@shared/api'
+import { replacementFor, type ModelCosts } from '@shared/fallbackChoice'
 import { fallbackPair } from '@shared/modelFallback'
-import { switchingHelps, usageLimitIn } from '@shared/usageLimit'
+import { retryAfterMinutes, switchingHelps, usageLimitIn, type UsageLimit } from '@shared/usageLimit'
 
 /**
  * Added to the retried request when the first attempt had already used tools: its edits are on disk
@@ -18,58 +19,109 @@ export interface FallbackPlan {
 
 interface Held {
   notification: SessionNotification
-  plan: FallbackPlan
+  limit: UsageLimit
 }
 
+/** A model that ran out is not tried again for as long as the notice said (or this long, when it did not say), and never for longer than this. */
+const DEFAULT_SPENT_MINUTES = 15
+const MAX_SPENT_MINUTES = 6 * 60
+
 /**
- * What to do when a turn stops because the main model's quota is spent.
+ * What to do when a turn stops because the model's quota is spent.
  *
  * Every update on its way to the window passes through `route`. All but one kind go straight on:
- * the "agent run failed ... quota exceeded" notice, when the user turned fallback on, was using
- * their main model, and another model can help. That one is held, so the window does not show an
- * error for a turn that is about to carry on. The workspace then either takes the plan (and
- * switches model) or gives the notice back, so the user always hears about a failure that was
- * not handled.
+ * the "agent run failed ... quota exceeded" notice, when another model could carry on, is held, so the
+ * window does not show an error for a turn that is about to continue. The workspace then either takes
+ * a plan (and switches model) or gives the notice back, so the user always hears about a failure that
+ * was not handled.
+ *
+ * Which model: the user's own pair when they chose one (from the main model to the secondary, and
+ * nowhere else); otherwise, unless they turned it off, the best model that still has quota (see
+ * replacementFor), for whatever model the chat is on.
+ *
+ * Which models are out is learned from the notices (the server does not say in advance), and remembered
+ * until they should be back, so the next message in a chat, and the next chat, do not run into the same
+ * wall: `preempt` moves such a chat on before anything is sent.
  */
 export class ModelFallback {
   private readonly held = new Map<string, Held>()
+  /** Models that ran out, with the limit they hit and when to try them again. */
+  private readonly spent = new Map<string, { limit: UsageLimit; until: number }>()
 
   constructor(
     private readonly settings: () => ModelFallbackSettings,
-    /**
-     * The model a chat runs on: a switch only makes sense from the main one, and never twice in a row. A chat
-     * the user put on some other model has, in effect, switched automatic switching off for itself.
-     */
+    /** The model a chat runs on. */
     private readonly modelOf: (sessionId: string) => string | null,
     private readonly forward: (notification: SessionNotification) => void,
+    /** What the models cost, to choose a replacement from. */
+    private readonly costs: () => ModelCosts = () => ({ names: [], burnRates: {} }),
+    private readonly now: () => number = Date.now,
   ) {}
 
   route(notification: SessionNotification): void {
-    const plan = this.planFor(notification)
-    if (plan) this.held.set(notification.sessionId, { notification, plan })
+    const limit = this.limitOf(notification)
+    if (limit) this.learn(notification, limit)
+    if (limit && this.planFor(notification.sessionId, limit, [])) this.held.set(notification.sessionId, { notification, limit })
     else this.forward(notification)
   }
 
   /**
    * Takes over a held notice: the plan to carry out, and a way to give the notice back if it cannot be.
-   * Null when the turn was not stopped by a limit this can handle.
+   * `tried` are the models this request has already run out on. Null when nothing is held, or no other
+   * model can help (the notice is then given back here, so it is never lost).
    */
-  take(sessionId: string): { plan: FallbackPlan; giveBack: () => void } | null {
+  take(sessionId: string, tried: readonly string[] = []): { plan: FallbackPlan; giveBack: () => void } | null {
     const held = this.held.get(sessionId)
     if (!held) return null
     this.held.delete(sessionId)
-    return { plan: held.plan, giveBack: () => this.forward(held.notification) }
+    const giveBack = () => this.forward(held.notification)
+    const plan = this.planFor(sessionId, held.limit, tried)
+    if (!plan) {
+      giveBack()
+      return null
+    }
+    return { plan, giveBack }
+  }
+
+  /** Where to move a chat before sending, because the model it is on is known to be out. Null when it is not, or it is not for Puppy to choose. */
+  preempt(sessionId: string): FallbackPlan | null {
+    const from = this.modelOf(sessionId)
+    const known = from ? this.spentNow().get(from) : undefined
+    return from && known ? this.planFor(sessionId, known.limit, []) : null
   }
 
   forget(sessionId: string): void {
     this.held.delete(sessionId)
   }
 
-  private planFor({ sessionId, update }: SessionNotification): FallbackPlan | null {
+  /** Remember that the model the chat was on has run out: until the notice's time, or a while. */
+  private learn({ sessionId, update }: SessionNotification, limit: UsageLimit): void {
+    const model = this.modelOf(sessionId)
+    if (!model || update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') return
+    const minutes = Math.min(retryAfterMinutes(update.content.text) ?? DEFAULT_SPENT_MINUTES, MAX_SPENT_MINUTES)
+    this.spent.set(model, { limit, until: this.now() + minutes * 60_000 })
+  }
+
+  /** Those still out; the ones due back are forgotten, so they get tried again. */
+  private spentNow(): Map<string, { limit: UsageLimit; until: number }> {
+    for (const [model, { until }] of this.spent) if (until <= this.now()) this.spent.delete(model)
+    return this.spent
+  }
+
+  private limitOf({ update }: SessionNotification): UsageLimit | null {
     if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') return null
     const limit = usageLimitIn(update.content.text)
-    if (!limit || !switchingHelps(limit)) return null
-    const pair = fallbackPair(this.settings())
-    return pair && this.modelOf(sessionId) === pair.main ? { from: pair.main, to: pair.secondary } : null
+    return limit && switchingHelps(limit) ? limit : null
+  }
+
+  private planFor(sessionId: string, limit: UsageLimit, tried: readonly string[]): FallbackPlan | null {
+    const from = this.modelOf(sessionId)
+    if (!from) return null
+    const settings = this.settings()
+    const own = fallbackPair(settings)
+    if (own) return from === own.main && !tried.includes(own.secondary) ? { from, to: own.secondary } : null
+    if (!settings.automatic) return null
+    const to = replacementFor(from, limit, tried, this.costs(), [...this.spentNow().keys()])
+    return to ? { from, to } : null
   }
 }

@@ -3,7 +3,7 @@ import type { Attachment, OpenedSession, SessionSummary, Settings } from '@share
 import { describe, expect, it } from 'vitest'
 import { initialState, modelOption, reducer, shownModel, type Action, type AppState } from './store'
 
-const settings = (autoPreview: boolean): Settings => ({ theme: 'system', displayName: 'Dan', smartTitles: true, autoPreview, thinkingMode: false, defaultAgent: null, modelFallback: { enabled: false, main: null, secondary: null } })
+const settings = (autoPreview: boolean): Settings => ({ theme: 'system', displayName: 'Dan', smartTitles: true, autoPreview, thinkingMode: false, defaultAgent: null, modelFallback: { automatic: true, enabled: false, main: null, secondary: null } })
 const session: OpenedSession = { sessionId: 's1', cwd: '/work/app', kind: 'code', permission: 'standard', model: null, configOptions: [] }
 
 const AT = '2026-11-25T10:00:00.000Z'
@@ -230,7 +230,7 @@ const models = (current: string): SessionConfigOption[] => [
 const withModels: AppState = {
   ...initialState,
   model: modelOption(models(OPUS)),
-  settings: { ...settings(false), modelFallback: { enabled: true, main: OPUS, secondary: SONNET } },
+  settings: { ...settings(false), modelFallback: { automatic: false, enabled: true, main: OPUS, secondary: SONNET } },
 }
 const lastNote = (state: AppState) => {
   const item = state.threads.s1.items.at(-1)

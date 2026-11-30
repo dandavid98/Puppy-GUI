@@ -4,7 +4,7 @@ import type { ModelFallbackSettings } from '@shared/api'
 import { RUN_FAILED } from '@shared/usageLimit'
 import { ModelFallback } from './modelFallback'
 
-const ON: ModelFallbackSettings = { enabled: true, main: 'claude-opus-5-5', secondary: 'claude-sonnet-5-5' }
+const ON: ModelFallbackSettings = { automatic: false, enabled: true, main: 'claude-opus-5-5', secondary: 'claude-sonnet-5-5' }
 const say = (sessionId: string, text: string): SessionNotification => ({ sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } })
 const blocked = (sessionId = 's1', limit = 'Large-model token quota exceeded') => say(sessionId, `${RUN_FAILED}: ${limit}`)
 
@@ -98,5 +98,56 @@ describe('ModelFallback', () => {
     fallback.route(blocked())
     fallback.forget('s1')
     expect(fallback.take('s1')).toBeNull()
+  })
+})
+
+describe('ModelFallback, with nothing set up', () => {
+  const AUTO: ModelFallbackSettings = { automatic: true, enabled: false, main: null, secondary: null }
+  const costs = { names: ['big', 'mid', 'free'], burnRates: { big: 1, mid: 0.58, free: 0 } }
+  const make = (settings: ModelFallbackSettings, model: string | null = 'big') => {
+    const forwarded: SessionNotification[] = []
+    const fallback = new ModelFallback(() => settings, () => model, (n) => forwarded.push(n), () => costs)
+    return { fallback, forwarded }
+  }
+
+  it('plans a model that still has quota, for whichever model the chat is on', () => {
+    const { fallback, forwarded } = make(AUTO)
+    fallback.route(blocked())
+    expect(forwarded).toEqual([])
+    expect(fallback.take('s1')?.plan).toEqual({ from: 'big', to: 'mid' })
+    expect(make(AUTO, 'mid').fallback.take('s1')).toBeNull() // nothing held there
+  })
+
+  it('does not hold a notice nobody can act on, so it is never swallowed', () => {
+    for (const [settings, model] of [[AUTO, null], [{ ...AUTO, automatic: false }, 'big']] as const) {
+      const { fallback, forwarded } = make(settings, model)
+      const notice = blocked()
+      fallback.route(notice)
+      expect(forwarded).toEqual([notice])
+    }
+  })
+
+  it('does not switch on a request limit, which every model shares', () => {
+    const { fallback, forwarded } = make(AUTO)
+    const notice = blocked('s1', 'Request limit exceeded')
+    fallback.route(notice)
+    expect(forwarded).toEqual([notice])
+  })
+
+  it('gives the notice back, and no plan, once every model it could use has been tried', () => {
+    const { fallback, forwarded } = make(AUTO)
+    const notice = blocked()
+    fallback.route(notice)
+    expect(fallback.take('s1', ['mid', 'free'])).toBeNull()
+    expect(forwarded).toEqual([notice])
+  })
+
+  it("leaves the user's own pair in charge when they chose one", () => {
+    const own = { ...ON, automatic: true } // the pair is chosen: only main -> secondary, as they asked
+    expect(make(own, ON.main).fallback.take('s1')).toBeNull()
+    const outside = make(own, 'big')
+    const notice = blocked()
+    outside.fallback.route(notice)
+    expect(outside.forwarded).toEqual([notice]) // a chat they put on some other model is on its own
   })
 })

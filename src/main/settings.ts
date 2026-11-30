@@ -27,6 +27,7 @@ function mergeFallback(current: ModelFallbackSettings, patch: unknown): ModelFal
   if (typeof patch !== 'object' || patch === null) return current
   const next = { ...current }
   const fields = patch as Record<string, unknown>
+  if (typeof fields.automatic === 'boolean') next.automatic = fields.automatic
   if (typeof fields.enabled === 'boolean') next.enabled = fields.enabled
   for (const key of ['main', 'secondary'] as const) {
     const model = fields[key]
@@ -63,7 +64,7 @@ export class SettingsStore {
       autoPreview: true,
       thinkingMode: false, // opt-in: it is a lot to look at
       defaultAgent: null,
-      modelFallback: { enabled: false, main: null, secondary: null }, // opt-in: it spends the other model's quota
+      modelFallback: { automatic: true, enabled: false, main: null, secondary: null }, // a chat that ran out of quota should carry on, not stop: nothing to set up
     }
     this.current = mergeSettings(defaults, readJson(path, {}))
   }

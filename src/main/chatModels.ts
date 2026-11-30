@@ -22,6 +22,13 @@ export function modelIn(options: SessionConfigOption[] | null | undefined): stri
   return model && typeof model.currentValue === 'string' ? model.currentValue : null
 }
 
+/** Every model Code Puppy offers (its list may group them), by the name it is chosen by. */
+export function modelNamesIn(options: SessionConfigOption[] | null | undefined): string[] {
+  const model = options?.find((option) => option.id === DEFAULT_MODEL_OPTION)
+  if (!model || model.type !== 'select') return []
+  return model.options.flatMap((entry) => ('options' in entry ? entry.options : [entry])).map((option) => option.value)
+}
+
 /**
  * The model a chat's answer says it now runs on. Undefined when the answer does not say: a Code Puppy
  * without Puppy's bootstrap ignores the option, and must not be taken to have applied it.
@@ -43,6 +50,7 @@ export function confirmedModel(answer: OptionAnswer): string | null | undefined 
  */
 export class ChatModels {
   private defaultModel: string | null = null
+  private offered: string[] = []
   /** Chats that chose their own model; the rest follow the default. */
   private readonly chosen = new Map<string, string>()
 
@@ -56,6 +64,11 @@ export class ChatModels {
     return this.defaultModel
   }
 
+  /** The models there are to choose from, as of the last time Code Puppy listed them. */
+  get names(): readonly string[] {
+    return this.offered
+  }
+
   /** The model a chat runs on. */
   of(sessionId: string): string | null {
     return this.chosen.get(sessionId) ?? this.defaultModel
@@ -64,6 +77,8 @@ export class ChatModels {
   /** What Code Puppy reports as its model, which (for a chat that has not chosen) is the default. */
   remember(options: SessionConfigOption[] | null | undefined): void {
     this.defaultModel = modelIn(options) ?? this.defaultModel
+    const names = modelNamesIn(options)
+    if (names.length) this.offered = names
   }
 
   /** Every running Code Puppy (the model is per process); the ones that start later read it from the user's config. */

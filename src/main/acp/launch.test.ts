@@ -184,4 +184,40 @@ print("OTHER", asyncio.run(again.set_config_option(me, "no_such_option", "mine",
     expect(stdout).toContain('CLEAR None True') // back to following the default
     expect(stdout).toContain('OTHER None') // any other option is Code Puppy's, untouched
   }, 90_000)
+
+  it('has the next run use the new model, though the chat has already run on another', async () => {
+    // A run keeps the agent it built for the model it had, and the next run reuses it. Code Puppy's own model switch drops it for that reason;
+    // without that a model chosen in a chat that has already answered once (or failed once) changes the name and nothing else.
+    const { stdout, stderr } = await inCodePuppy(`
+import asyncio
+from types import SimpleNamespace
+import code_puppy.config as config
+from code_puppy.agents.agent_manager import load_agent
+from code_puppy.command_line.model_picker_completion import load_model_names
+from code_puppy_core_plugins.acp.agent import CodePuppyAgent
+from code_puppy.plugins import load_plugin_callbacks
+
+load_plugin_callbacks()
+default = config.get_global_model_name()
+other = next(name for name in load_model_names() if name != default)
+me = SimpleNamespace(_sessions={"mine": SimpleNamespace(agent=load_agent("code-puppy")), "theirs": SimpleNamespace(agent=load_agent("code-puppy"))})
+mine, theirs = me._sessions["mine"].agent, me._sessions["theirs"].agent
+built = object()  # what an agent holds after a run
+def choose(session, value):
+    asyncio.run(CodePuppyAgent.set_config_option(me, "puppy_session_model", session, value))
+
+mine._code_generation_agent = theirs._code_generation_agent = built
+choose("mine", other)
+print("DROPPED", mine._code_generation_agent is None, "OTHERCHAT", theirs._code_generation_agent is built)
+mine._code_generation_agent = built
+choose("mine", other)  # the model it is already on: nothing to rebuild
+print("SAME", mine._code_generation_agent is built)
+choose("mine", "")  # back to the default: that is a change too
+print("BACK", mine._code_generation_agent is None)
+`)
+    expect(stderr).not.toContain('unavailable')
+    expect(stdout).toContain('DROPPED True OTHERCHAT True')
+    expect(stdout).toContain('SAME True')
+    expect(stdout).toContain('BACK True')
+  }, 90_000)
 })

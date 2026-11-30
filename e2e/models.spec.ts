@@ -22,7 +22,9 @@ let defaultName = ''
 let chosenName = ''
 
 test("a model chosen in one chat stays in that chat: the next new chat starts on the default", async () => {
-  await page().evaluate(() => window.puppy.updateSettings({ smartTitles: false })) // keep titles predictable
+  // Titles predictable, and no automatic move to another model: this is about which model a chat is on when the user chose nothing, and
+  // on a quota that is really spent (the default's, today) Puppy would rightly move the chat, which is not what is being tested here.
+  await page().evaluate(() => window.puppy.updateSettings({ smartTitles: false, modelFallback: { automatic: false } }))
   await page().getByRole('button', { name: 'New chat' }).click()
   defaultName = await shownName()
   await sendAndWait(page(), 'Say only the word one.', { keepModel: true })
@@ -63,7 +65,7 @@ test('choosing a model on the home screen is for the chat about to start only', 
 
 test("putting a chat on a model that is neither of the two turns automatic switching off there, and says so", async () => {
   await page().getByRole('button', { name: 'Settings', exact: true }).click()
-  await page().getByRole('switch', { name: 'Switch models automatically' }).click()
+  await page().getByRole('switch', { name: 'Choose my own models' }).click()
   await expect(page().getByRole('button', { name: /^Main model:/ })).toHaveAccessibleName(`Main model: ${defaultName}`) // the default is the main model
   await page().getByRole('button', { name: /^Secondary model:/ }).click()
   const secondary = page().getByRole('listbox', { name: 'Secondary model' }).getByRole('option').first()
@@ -83,5 +85,5 @@ test("putting a chat on a model that is neither of the two turns automatic switc
   await expect(log.getByRole('status').filter({ hasText: 'Automatic model switching is back on in this chat' })).toBeVisible()
 
   await page().getByRole('button', { name: 'Settings', exact: true }).click()
-  await page().getByRole('switch', { name: 'Switch models automatically' }).click() // leave it off, as the user found it
+  await page().getByRole('switch', { name: 'Choose my own models' }).click() // leave it off, as the user found it
 })

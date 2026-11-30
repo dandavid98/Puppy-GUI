@@ -39,3 +39,9 @@ export function usageLimitIn(message: string): UsageLimit | null {
 export function switchingHelps(limit: UsageLimit): boolean {
   return limit !== 'requests'
 }
+
+/** How long the notice says to wait ("Try again in 105 minutes"), in minutes; null when it does not say. */
+export function retryAfterMinutes(message: string): number | null {
+  const minutes = /try again in (\d{1,5}) minutes?/i.exec(message)?.[1]
+  return minutes ? Number(minutes) : null
+}

@@ -67,6 +67,9 @@ function setOptionOn(context: ClientContext): SetOption {
  * smart title arrived), and `turn` whenever a model turn finished (the
  * user's quota has moved).
  */
+/** How many times in one request Puppy moves to another model because the last one ran out; a spent quota cannot loop forever. */
+const MAX_SWITCHES = 4
+
 export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitched: [ModelSwitch] }> {
   /** Folders this app has worked in this run: the only places previews may read from. */
   readonly roots = new Set<string>()
@@ -96,6 +99,11 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
 
   /** The default model, and each chat's own. */
   private readonly models: ChatModels
+
+  /** The models Code Puppy offers. */
+  modelNames(): readonly string[] {
+    return this.models.names
+  }
 
   /** The model a chat runs on: its own if it chose one, else the default. */
   modelOf(sessionId: string): string | null {
@@ -265,25 +273,46 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
   }
 
   /**
-   * One turn. If it stopped on the main model's usage limit and the user chose a fallback, it is the same
-   * turn again on the secondary model; if the switch cannot be made, the user gets the error as usual.
+   * One turn. A chat on a model known to be out of usage is moved on before anything is sent. If a turn stops on a
+   * usage limit anyway and another model can carry on (see ModelFallback), it is the same turn again on that one,
+   * and on yet another if that one is spent too (a few times at most), so the work goes on. If no switch can be made
+   * the user gets the error as usual.
    */
   private async runWithFallback(sessionId: string, blocks: ContentBlock[]): Promise<{ response: PromptResponse; toolCalls: number }> {
-    const first = await this.runPrompt(sessionId, blocks)
-    const handover = this.fallback?.take(sessionId)
-    if (!handover) return first
-    const { plan, giveBack } = handover
+    this.fallback?.forget(sessionId) // a notice from some earlier request is not this one's to carry out
+    const ahead = this.fallback?.preempt(sessionId)
+    if (ahead) await this.switchModel(sessionId, ahead) // if it cannot be done, the turn runs where the chat is, and falls back as usual
+    let result = await this.runPrompt(sessionId, blocks)
+    const tried: string[] = []
+    let worked = result.toolCalls > 0
+    for (let switches = 0; switches < MAX_SWITCHES; switches++) {
+      const handover = this.fallback?.take(sessionId, tried)
+      if (!handover) return result
+      const { plan, giveBack } = handover
+      tried.push(plan.from)
+      if (!(await this.switchModel(sessionId, plan))) {
+        giveBack()
+        return result
+      }
+      // The model it hands over to never saw the edits already made on disk (a failed turn is not kept in its history).
+      const again = await this.runPrompt(sessionId, worked ? [...blocks, { type: 'text', text: RETRY_NOTE }] : blocks)
+      worked ||= again.toolCalls > 0
+      result = { response: again.response, toolCalls: result.toolCalls + again.toolCalls }
+    }
+    this.fallback?.take(sessionId, tried)?.giveBack() // out of switches: a notice held from the last try is the error to show
+    return result
+  }
+
+  /** Put the chat on the model the plan names (for this chat only, and not kept), and say so. Whether it really changed is what counts. */
+  private async switchModel(sessionId: string, plan: { from: string; to: string }): Promise<boolean> {
     try {
       await this.models.choose(sessionId, plan.to, { keep: false })
     } catch {
-      /* handled below: what matters is whether the model really changed */
+      /* what matters is whether the model really changed */
     }
-    if (this.modelOf(sessionId) !== plan.to) {
-      giveBack()
-      return first
-    }
+    if (this.modelOf(sessionId) !== plan.to) return false
     this.emit('modelSwitched', { sessionId, from: plan.from, to: plan.to })
-    return this.runPrompt(sessionId, first.toolCalls > 0 ? [...blocks, { type: 'text', text: RETRY_NOTE }] : blocks)
+    return true
   }
 
   /** Sessions with a turn running: until it ends, their saved history is Code Puppy's to write. */

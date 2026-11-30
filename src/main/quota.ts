@@ -87,6 +87,11 @@ export class QuotaService extends EventEmitter<{ changed: [QuotaSnapshot | null]
     return this.latest
   }
 
+  /** What each model costs (0 is free), once read; empty before that. */
+  get rates(): Readonly<Record<string, number>> {
+    return this.burnRates ?? {}
+  }
+
   /** Cached if read recently (unless `force`), otherwise fetched. Resolves null when quota cannot be read. */
   refresh({ force = false }: { force?: boolean } = {}): Promise<QuotaSnapshot | null> {
     if (!force && this.latest && this.now() - this.latest.fetchedAt < this.minIntervalMs) return Promise.resolve(this.latest)

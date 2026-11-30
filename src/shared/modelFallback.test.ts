@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModelFallbackSettings } from './api'
 import { fallbackPair, switchingChange, withMain } from './modelFallback'
 
-const ON: ModelFallbackSettings = { enabled: true, main: 'claude-opus-5-5', secondary: 'claude-sonnet-5-5' }
+const ON: ModelFallbackSettings = { automatic: false, enabled: true, main: 'claude-opus-5-5', secondary: 'claude-sonnet-5-5' }
 
 describe('fallbackPair', () => {
   it('needs the switch on, both models chosen, and two different ones', () => {

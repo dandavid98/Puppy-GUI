@@ -1,13 +1,8 @@
 import type { QuotaSnapshot } from '@shared/api'
+import { LARGE_MODEL_MIN_BURN_RATE } from '@shared/fallbackChoice'
 import { formatTokens, percentOf } from './tokens'
 
-/**
- * Models at the top burn rate count against the separate large-model quota.
- * The server does not publish which models are "large"; this is inferred, and
- * the one refusal on record (claude-opus-4-8, burn rate 1.0, "Large-model token
- * quota exceeded") fits. Change it here if a model turns out to be misfiled.
- */
-export const LARGE_MODEL_MIN_BURN_RATE = 1
+export { LARGE_MODEL_MIN_BURN_RATE }
 
 export type ModelQuota =
   | { kind: 'free' }
