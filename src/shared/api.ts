@@ -5,6 +5,7 @@
  * (src/preload/index.ts), and the renderer consumes it. Channel names live
  * here too, so the three layers can never drift apart.
  */
+import type { InstalledPack, Pack, PackListing } from './packs'
 import type { PermissionLevel } from './permissions'
 import type { PreviewTarget } from './preview'
 import type {
@@ -244,6 +245,8 @@ export interface SessionSummary {
   pinned: boolean
   /** The user's folder this conversation was filed in, if any. */
   folderId: string | null
+  /** The pack it was started in (see @shared/packs), if any. */
+  packId?: string | null
 }
 
 /** A folder the user made to file conversations in. Each belongs to one tab: chat folders hold chats, code folders hold code sessions. */
@@ -283,6 +286,8 @@ export interface OpenedSession {
   /** The model this chat chose for itself; null when it runs on the default. */
   model: string | null
   configOptions: SessionConfigOption[]
+  /** The pack it runs in, if any. */
+  packId?: string | null
 }
 
 export interface PermissionPrompt {
@@ -309,7 +314,8 @@ export interface PuppyApi {
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   listSessions(): Promise<SessionSummary[]>
-  newSession(kind: WorkspaceKind, cwd?: string): Promise<OpenedSession>
+  /** `packId` starts a chat in a pack (see @shared/packs): its rules and servers, and no others'. */
+  newSession(kind: WorkspaceKind, cwd?: string, packId?: string): Promise<OpenedSession>
   loadSession(sessionId: string, cwd: string): Promise<OpenedSession>
   /**
    * Rewrite an idle chat's saved history (Code Puppy really remembers the change). Rejects, changing nothing,
@@ -372,6 +378,15 @@ export interface PuppyApi {
   previewConnection(draft: ConnectionDraft): Promise<ConnectionInfo | null>
   /** Opens the connection's renewal page in the browser. */
   openConnectionRenewal(id: string): Promise<void>
+  listPacks(): Promise<InstalledPack[]>
+  /** Save (or change) a pack; resolves to every pack afterwards, like the other pack calls. */
+  savePack(pack: Pack): Promise<InstalledPack[]>
+  removePack(id: string): Promise<InstalledPack[]>
+  searchPacks(query: string): Promise<PackListing[]>
+  /** Install a marketplace pack, or update it to the marketplace's latest. */
+  installPack(id: string): Promise<InstalledPack[]>
+  /** Share a pack (or a new version) with everyone. */
+  publishPack(id: string): Promise<InstalledPack[]>
   listMcpCatalog(): Promise<McpCatalogEntry[]>
   /** Starts the server once to check it works (and to download it), then adds it. `values` go one way: never back to the window. */
   addMcpCatalogServer(id: string, values: Record<string, string>): Promise<McpState>
@@ -457,6 +472,12 @@ export const Invoke = {
   previewConnection: 'connections:preview',
   openConnectionRenewal: 'connections:open-renewal',
   listMcpCatalog: 'mcp:catalog',
+  listPacks: 'packs:list',
+  savePack: 'packs:save',
+  removePack: 'packs:remove',
+  searchPacks: 'packs:search',
+  installPack: 'packs:install',
+  publishPack: 'packs:publish',
   addMcpCatalogServer: 'mcp:add-catalog',
 } as const satisfies Partial<Record<keyof PuppyApi, string>>
 

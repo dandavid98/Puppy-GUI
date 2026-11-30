@@ -48,10 +48,9 @@ export function toolPrefixes(names: string[]): string[] {
   })
 }
 
-/** ACP specs for the enabled servers. Ones still missing a value (no sign-in, a key that cannot be read) are left out rather than sent to fail. */
+/** ACP specs for these servers (which ones a chat gets is sessionServers' call). Ones still missing a value (no sign-in, a key that cannot be read) are left out rather than sent to fail. */
 export function toAcpServers(servers: StoredMcpServer[], valuesFor: (server: StoredMcpServer) => Record<string, string>, mirrors: Record<string, string> = {}): McpServer[] {
   const usable = servers
-    .filter((server) => server.enabled)
     .map((server) => ({ server, values: valuesFor(server) }))
     .filter(({ server, values }) => server.variables.every((name) => values[name]))
   const prefixes = toolPrefixes(usable.map(({ server }) => server.name))
@@ -136,15 +135,25 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
   }
 
   async add(id: string): Promise<McpState> {
-    if (!this.has(id)) {
-      const config = await this.sources.market.config(id)
-      if (!config) throw new Error('That server is no longer in the marketplace.')
-      const { id: _id, name, displayName, ...listed } = config
-      const spec = this.sources.resolveUrl ? { ...listed, url: await this.sources.resolveUrl(listed.url) } : listed
-      const variables = mentions(spec, TOKEN_VARIABLE) ? [TOKEN_VARIABLE] : []
-      this.save([...this.servers, { id, name, displayName, source: 'marketplace', enabled: true, variables, ...spec }])
-    }
+    if (!this.has(id)) await this.addListed(id, true)
     return this.state
+  }
+
+  /**
+   * A pack's servers: any not saved yet are saved switched off, so only the pack's chats get them (see
+   * sessionServers). Never throws: a server that cannot be added leaves the chat without it, not without a chat.
+   */
+  async ensure(ids: string[]): Promise<void> {
+    for (const id of ids.filter((id) => !this.has(id))) await this.addListed(id, false).catch(() => undefined)
+  }
+
+  private async addListed(id: string, enabled: boolean): Promise<void> {
+    const config = await this.sources.market.config(id)
+    if (!config) throw new Error('That server is no longer in the marketplace.')
+    const { id: _id, name, displayName, ...listed } = config
+    const spec = this.sources.resolveUrl ? { ...listed, url: await this.sources.resolveUrl(listed.url) } : listed
+    const variables = mentions(spec, TOKEN_VARIABLE) ? [TOKEN_VARIABLE] : []
+    if (!this.has(id)) this.save([...this.servers, { id, name, displayName, source: 'marketplace', enabled, variables, ...spec }]) // (one may have arrived meanwhile)
   }
 
   /** Starts it once first: a server that cannot start (bad key, broken package) is not added, and the reason is the error. */
@@ -201,9 +210,12 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
     return this.has(id) ? (this.sources.vault.get(id)[name] ?? null) : null
   }
 
-  /** What a new (or reopened) chat gets. Never throws: a chat must start even when the marketplace cannot be reached. */
-  async sessionServers(): Promise<McpServer[]> {
-    const enabled = this.servers.filter((server) => server.enabled)
+  /**
+   * What a new (or reopened) chat gets: the servers switched on, plus `include` (a pack chat's own, even when
+   * switched off). Never throws: a chat must start even when the marketplace cannot be reached.
+   */
+  async sessionServers(include: readonly string[] = []): Promise<McpServer[]> {
+    const enabled = this.servers.filter((server) => server.enabled || include.includes(server.id))
     if (!enabled.length) return []
     const token = enabled.some((server) => server.variables.includes(TOKEN_VARIABLE)) ? await this.freshToken() : null
     const valuesFor = (server: StoredMcpServer) => ({

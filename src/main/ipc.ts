@@ -82,7 +82,7 @@ export function registerIpc({ agents, fallback, workspace, organizer, settings, 
     return next
   })
   ipcMain.handle(Invoke.listSessions, () => workspace.list())
-  ipcMain.handle(Invoke.newSession, (_event, kind, cwd) => workspace.create(kind, cwd))
+  ipcMain.handle(Invoke.newSession, (_event, kind, cwd, packId) => workspace.create(kind, cwd, typeof packId === 'string' ? packId : undefined))
   ipcMain.handle(Invoke.loadSession, (_event, sessionId, cwd) => workspace.load(sessionId, cwd))
   ipcMain.handle(Invoke.editHistory, (_event, sessionId, edit) => workspace.editHistory(String(sessionId), edit))
   ipcMain.handle(Invoke.setPermissionLevel, (_event, sessionId, level) => {

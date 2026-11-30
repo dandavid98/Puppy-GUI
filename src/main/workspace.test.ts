@@ -10,7 +10,7 @@ describe('summarize', () => {
     const meta = { kind: 'chat' as const, title: 'Hello', updatedAt: '2026-11-24T10:00:00Z' }
     expect(summarize({ sessionId: 's1', cwd: '/repo' }, meta)).toEqual({
       sessionId: 's1', cwd: '/repo', kind: 'chat', title: 'Hello', updatedAt: '2026-11-24T10:00:00Z', contextTokens: null,
-      pinned: false, folderId: null,
+      pinned: false, folderId: null, packId: null,
     })
   })
 
@@ -23,7 +23,7 @@ describe('summarize', () => {
 describe('newestFirst', () => {
   it('sorts by updatedAt descending with unknown dates last', () => {
     const at = (updatedAt: string | null) => ({
-      sessionId: String(updatedAt), cwd: '', kind: 'chat' as const, contextTokens: null, title: null, updatedAt, pinned: false, folderId: null,
+      sessionId: String(updatedAt), cwd: '', kind: 'chat' as const, contextTokens: null, title: null, updatedAt, pinned: false, folderId: null, packId: null,
     })
     const sorted = [at(null), at('2026-01-01'), at('2026-06-01')].sort(newestFirst)
     expect(sorted.map((s) => s.updatedAt)).toEqual(['2026-06-01', '2026-01-01', null])

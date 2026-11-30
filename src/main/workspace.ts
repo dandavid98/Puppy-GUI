@@ -17,6 +17,12 @@ import { promptBlocks } from './promptBlocks'
 import type { SessionIndex, SessionMeta } from './sessionIndex'
 import type { SettingsStore } from './settings'
 
+/** What a conversation needs from packs: a pack's rules folder and its servers, ready before the chat starts. */
+export interface PackHost {
+  /** The pack's chat folder (its AGENTS.md brought up to date) and the MCP servers its chats get; null when the pack is gone. */
+  open(packId: string): Promise<{ folder: string; servers: string[] } | null>
+}
+
 function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory()
@@ -36,6 +42,7 @@ export function summarize(info: SessionInfo, meta: SessionMeta): SessionSummary 
     contextTokens: meta.contextTokens ?? null,
     pinned: meta.pinned ?? false,
     folderId: meta.folderId ?? null,
+    packId: meta.packId ?? null,
   }
 }
 
@@ -71,11 +78,13 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     private readonly chatDir: string,
     private readonly contextLengths: () => Record<string, number>,
     /** The user's MCP servers, for conversations (not for throwaway sessions such as titles). */
-    private readonly mcpServers: () => Promise<McpServer[]> = async () => [],
+    private readonly mcpServers: (include?: readonly string[]) => Promise<McpServer[]> = async () => [],
     /** Each chat's permission level (the same one the agents consult when Code Puppy asks). */
     private readonly levels: PermissionLevels = new PermissionLevels(),
     /** What to do when a turn runs into the main model's usage limit; without it, such a turn simply fails. */
     private readonly fallback?: ModelFallback,
+    /** Where a pack's chats run, and with which servers. Without it, packs are unknown. */
+    private readonly packs?: PackHost,
   ) {
     super()
     this.models = new ChatModels(
@@ -148,29 +157,41 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
       .sort(newestFirst)
   }
 
-  async create(kind: WorkspaceKind, folder?: string): Promise<OpenedSession> {
-    const cwd = kind === 'chat' ? this.chatDir : folder
+  async create(kind: WorkspaceKind, folder?: string, packId?: string): Promise<OpenedSession> {
+    const pack = packId ? await this.openPack(packId) : null
+    const cwd = pack?.folder ?? (kind === 'chat' ? this.chatDir : folder)
     if (!cwd) throw new Error('Pick a project folder before starting a code session.')
     if (kind === 'code' && !isDirectory(cwd)) throw new Error(`That folder no longer exists: ${cwd}`)
-    const response = await this.newSession(cwd, await this.mcpServers())
+    const response = await this.newSession(cwd, await this.mcpServers(pack?.servers))
     this.roots.add(cwd)
-    this.index.create(response.sessionId, kind)
+    this.index.create(response.sessionId, kind, packId)
     // A new chat starts on the default: Code Puppy's model, which no chat's own choice ever moves.
-    return { sessionId: response.sessionId, cwd, kind, permission: 'standard', model: null, configOptions: response.configOptions ?? [] }
+    return { sessionId: response.sessionId, cwd, kind, permission: 'standard', model: null, configOptions: response.configOptions ?? [], packId: packId ?? null }
+  }
+
+  /** A pack's chat folder and servers, or an error that says what is wrong (packs only exist for chats). */
+  private async openPack(packId: string) {
+    const pack = await this.packs?.open(packId)
+    if (!pack) throw new Error('That pack is no longer on this Mac.')
+    return pack
   }
 
   /** Re-opens a saved session; Code Puppy replays its history as session/update notifications. */
   async load(sessionId: string, cwd: string): Promise<OpenedSession> {
     if (!isDirectory(cwd)) throw new Error(`That folder no longer exists: ${cwd}`)
-    const context = await this.contextIn(cwd)
-    const response = await context.request('session/load', { sessionId, cwd, mcpServers: await this.mcpServers() })
-    this.openSessions.set(sessionId, { folder: cwd, context })
-    this.roots.add(cwd)
+    // A pack's chat reopens in the pack's folder (its rules may have changed since) and with the pack's servers.
+    const packId = this.index.get(sessionId)?.packId ?? null
+    const pack = packId ? await this.packs?.open(packId) : null
+    const where = pack?.folder ?? cwd
+    const context = await this.contextIn(where)
+    const response = await context.request('session/load', { sessionId, cwd: where, mcpServers: await this.mcpServers(pack?.servers) })
+    this.openSessions.set(sessionId, { folder: where, context })
+    this.roots.add(where)
     const kind = this.index.get(sessionId)?.kind ?? 'code'
     // Restored on THIS connection, never through contextFor: should Code Puppy restart again meanwhile,
     // contextFor would start a reopen that waits on this very load, and the chat would hang for good.
     const permission = await this.restorePermission(sessionId, context)
-    return { sessionId, cwd, kind, permission, model: await this.models.restore(sessionId, setOptionOn(context)), configOptions: response.configOptions ?? [] }
+    return { sessionId, cwd: where, kind, permission, model: await this.models.restore(sessionId, setOptionOn(context)), configOptions: response.configOptions ?? [], packId }
   }
 
   /**

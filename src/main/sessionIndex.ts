@@ -18,6 +18,8 @@ export interface SessionMeta {
   permission?: PermissionLevel
   /** The model the user chose for this chat; absent, it follows the default. Kept so reopening the chat restores it. */
   model?: string
+  /** The pack it was started in: reopening it runs it with the pack's rules and servers again. */
+  packId?: string
 }
 
 /**
@@ -37,12 +39,12 @@ export class SessionIndex {
     return this.entries[sessionId]
   }
 
-  create(sessionId: string, kind: WorkspaceKind): SessionMeta {
-    return this.save(sessionId, { kind, title: null, updatedAt: new Date().toISOString() })
+  create(sessionId: string, kind: WorkspaceKind, packId?: string): SessionMeta {
+    return this.save(sessionId, { kind, title: null, updatedAt: new Date().toISOString(), ...(packId && { packId }) })
   }
 
   /** Patch an existing entry. Does not bump updatedAt: renaming is not "using". */
-  update(sessionId: string, patch: Partial<Omit<SessionMeta, 'kind'>>): SessionMeta | undefined {
+  update(sessionId: string, patch: Partial<Omit<SessionMeta, 'kind' | 'packId'>>): SessionMeta | undefined {
     const existing = this.entries[sessionId]
     return existing ? this.save(sessionId, { ...existing, ...patch }) : undefined
   }

@@ -128,8 +128,8 @@ describe('toAcpServers', () => {
   }
   const token = (value: string | null) => (): Record<string, string> => (value ? { PUPPY_MARKETPLACE_TOKEN: value } : {})
 
-  it('fills the token in, in memory, for enabled servers only', () => {
-    expect(toAcpServers([stored('one'), stored('off', false)], token(TOKEN))).toEqual([
+  it('fills the token in, in memory', () => {
+    expect(toAcpServers([stored('one')], token(TOKEN))).toEqual([
       {
         type: 'http',
         name: 'one',
@@ -185,6 +185,18 @@ describe('McpService: marketplace', () => {
     service.setEnabled('a', false)
     expect(make().state.servers).toEqual([{ id: 'a', displayName: 'A', enabled: false, source: 'marketplace' }])
     expect(service.remove('a').servers).toEqual([])
+  })
+
+  it("saves a pack's servers switched off: only chats that ask for them get them", async () => {
+    const { service } = setup()
+    await service.add('a')
+    await service.ensure(['a', 'b', 'gone']) // 'a' stays as it was, 'gone' is skipped, not thrown
+    expect(service.state.servers).toEqual([
+      { id: 'a', displayName: 'A', enabled: true, source: 'marketplace' },
+      { id: 'b', displayName: 'B', enabled: false, source: 'marketplace' },
+    ])
+    expect((await service.sessionServers()).map((server) => server.name)).toEqual(['a'])
+    expect((await service.sessionServers(['b'])).map((server) => server.name)).toEqual(['a', 'b'])
   })
 
   it('reads files saved before catalog servers existed, and ignores junk and unsafe URLs', async () => {

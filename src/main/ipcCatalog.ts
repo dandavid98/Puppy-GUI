@@ -1,11 +1,13 @@
 import { homedir } from 'node:os'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { Invoke, Push, type AgentList, type ConnectionDraft } from '@shared/api'
+import { toPack } from '@shared/packs'
 import type { AgentPool } from './acp/agentPool'
 import type { AgentCatalog } from './agentCatalog'
 import type { ConnectionService } from './connections'
 import { findTokenFiles } from './envFiles'
 import type { McpService } from './mcpServers'
+import type { PackService } from './packService'
 import { openWebPage } from './preview'
 import type { SettingsStore } from './settings'
 
@@ -13,6 +15,7 @@ interface Deps {
   catalog: AgentCatalog
   mcp: McpService
   connections: ConnectionService
+  packs: PackService
   agents: AgentPool
   settings: SettingsStore
   window: () => BrowserWindow | null
@@ -23,7 +26,7 @@ interface Deps {
 const searchHome = () => process.env.PUPPY_DESKTOP_SEARCH_HOME || homedir()
 
 /** The Agents and MCP servers pages. */
-export function registerCatalogIpc({ catalog, mcp, connections, agents, settings, window, push }: Deps): void {
+export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, window, push }: Deps): void {
   mcp.on('changed', (state) => push(Push.mcpState, state))
 
   ipcMain.handle(Invoke.listAgents, () => catalog.list())
@@ -46,6 +49,18 @@ export function registerCatalogIpc({ catalog, mcp, connections, agents, settings
   ipcMain.handle(Invoke.setMcpServerEnabled, (_event, id, enabled) => mcp.setEnabled(String(id), enabled === true))
   ipcMain.handle(Invoke.signInToMcp, () => mcp.signIn())
   ipcMain.handle(Invoke.listMcpCatalog, () => mcp.catalog())
+
+  ipcMain.handle(Invoke.listPacks, () => packs.list())
+  ipcMain.handle(Invoke.savePack, (_event, pack) => {
+    const checked = toPack(pack)
+    if (!checked) throw new Error('That is not a usable pack: check its id, name, description and instructions.')
+    packs.save(checked)
+    return packs.list()
+  })
+  ipcMain.handle(Invoke.removePack, (_event, id) => packs.remove(String(id)))
+  ipcMain.handle(Invoke.searchPacks, (_event, query) => packs.search(String(query ?? '')))
+  ipcMain.handle(Invoke.installPack, async (_event, id) => (await packs.install(String(id)), packs.list()))
+  ipcMain.handle(Invoke.publishPack, async (_event, id) => (await packs.publish(String(id)), packs.list()))
 
   ipcMain.handle(Invoke.listConnections, () => connections.list())
   ipcMain.handle(Invoke.findConnectionFiles, () => findTokenFiles(searchHome()))
