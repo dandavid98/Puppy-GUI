@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Download, MessageSquarePlus, Pencil, Plus, RotateCw, Search, Share2, Trash2 } from 'lucide-react'
 import type { McpState } from '@shared/api'
-import type { InstalledPack, Pack, PackListing, PackSource } from '@shared/packs'
+import { SIGN_IN_NEEDED, type InstalledPack, type Pack, type PackAccess, type PackListing, type PackSource } from '@shared/packs'
 import { readableError } from '../state/usePuppy'
 import { PackEditor } from './PackEditor'
+import { PackShareDialog } from './PackShareDialog'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { BUTTON, Page, PRIMARY_BUTTON, SEARCH_INPUT, Section } from './ui/Page'
 
@@ -12,7 +13,9 @@ export interface PackActions {
   save: (pack: Pack) => Promise<unknown>
   remove: (id: string) => Promise<unknown>
   install: (id: string) => Promise<unknown>
-  publish: (id: string) => Promise<unknown>
+  publish: (id: string, access: PackAccess) => Promise<unknown>
+  /** The marketplace sign-in (the same one the MCP servers page uses). */
+  signIn: () => Promise<unknown>
   search: (query: string) => Promise<PackListing[]>
 }
 
@@ -86,6 +89,7 @@ export function PacksView({ packs, mcp, actions }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null)
   const [toRemove, setToRemove] = useState<InstalledPack | null>(null)
+  const [toShare, setToShare] = useState<InstalledPack | null>(null)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<PackListing[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -118,7 +122,14 @@ export function PacksView({ packs, mcp, actions }: Props) {
 
   return (
     <Page title="Packs" description="A pack is a team's setup in one piece: its MCP servers, what its data means, and shortcuts. Start a chat in one and it knows the team's way of working.">
-      <p role="status" className={`text-sm empty:hidden ${note?.bad ? 'text-danger' : 'text-muted'}`}>{note?.text}</p>
+      <div className="flex flex-wrap items-center gap-3 empty:hidden">
+        <p role="status" className={`text-sm empty:hidden ${note?.bad ? 'text-danger' : 'text-muted'}`}>{note?.text}</p>
+        {note?.text === SIGN_IN_NEEDED && (
+          <button type="button" disabled={busy !== null} onClick={() => void run('signin', actions.signIn, 'Signed in. Try again.')} className={PRIMARY_BUTTON}>
+            {busy === 'signin' ? 'Waiting for the sign-in...' : 'Sign in'}
+          </button>
+        )}
+      </div>
 
       {editing ? (
         <Section title={editing.pack ? `Edit ${editing.pack.name}` : 'New pack'}>
@@ -152,7 +163,7 @@ export function PacksView({ packs, mcp, actions }: Props) {
                   busy={busy}
                   onStart={() => actions.startChat(pack.id)}
                   onEdit={() => setEditing({ pack })}
-                  onShare={() => void run(`share:${pack.id}`, () => actions.publish(pack.id), `Shared ${pack.name}. Teammates can find it under "Find packs" and get its updates.`)}
+                  onShare={() => setToShare(pack)}
                   onUpdate={() => void run(`install:${pack.id}`, () => actions.install(pack.id), `Updated ${pack.name}.`)}
                   onRemove={() => setToRemove(pack)}
                 />
@@ -197,6 +208,15 @@ export function PacksView({ packs, mcp, actions }: Props) {
         </>
       )}
 
+      <PackShareDialog
+        packName={toShare?.name ?? null}
+        onCancel={() => setToShare(null)}
+        onShare={(access) => {
+          const pack = toShare
+          setToShare(null)
+          if (pack) void run(`share:${pack.id}`, () => actions.publish(pack.id, access), `Shared ${pack.name} with ${access.level === 'public' ? 'everyone' : access.level === 'private' ? 'only you' : access.group.trim()}. They find it under "Find packs", and get its updates.`)
+        }}
+      />
       <ConfirmDialog
         open={toRemove !== null}
         title="Remove pack?"

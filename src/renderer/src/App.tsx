@@ -102,7 +102,7 @@ export function App() {
         <PacksView
           packs={state.packs}
           mcp={state.mcp}
-          actions={{ startChat: actions.startPackChat, save: actions.savePack, remove: actions.removePack, install: actions.installPack, publish: actions.publishPack, search: actions.searchPacks }}
+          actions={{ startChat: actions.startPackChat, save: actions.savePack, remove: actions.removePack, install: actions.installPack, publish: actions.publishPack, signIn: actions.signInToMcp, search: actions.searchPacks }}
         />
       )
     }

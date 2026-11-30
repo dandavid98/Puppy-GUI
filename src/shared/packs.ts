@@ -48,6 +48,27 @@ export interface PackListing {
   downloads: number | null
 }
 
+/**
+ * Who a shared pack is for. The marketplace has exactly these three: everyone in the company, only the author (for
+ * their own other machines), or the members of one AD group (a team: the way to share with teammates and nobody else).
+ */
+export type PackAccess = { level: 'public' } | { level: 'private' } | { level: 'ad_group'; group: string }
+
+/** What the marketplace answers when nobody is signed in; the Packs page turns it into a Sign in button. */
+export const SIGN_IN_NEEDED = 'Sign in to the Puppy marketplace first, then try again.'
+
+const AD_GROUP = /^[\w][\w .@-]{0,98}[\w]$/
+
+/** Why this cannot be sent to the marketplace, or null when it can. Also what makes an IPC argument safe to pass on. */
+export function accessProblem(access: unknown): string | null {
+  const given = access as { level?: unknown; group?: unknown } | null
+  if (given?.level === 'public' || given?.level === 'private') return null
+  if (given?.level !== 'ad_group') return 'Choose who the pack is for.'
+  const group = typeof given.group === 'string' ? given.group.trim() : ''
+  if (!group) return "Type your team's AD group."
+  return AD_GROUP.test(group) ? null : 'An AD group name uses letters, numbers, spaces and these marks: . _ @ -'
+}
+
 /** Code Puppy cuts each AGENTS.md at 10,000 characters; this leaves room for the heading Puppy adds. */
 export const MAX_INSTRUCTIONS = 9_500
 export const PACK_TAG = 'puppy-pack'

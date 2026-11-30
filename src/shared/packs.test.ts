@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentsMd, expandShortcut, fromAgent, MAX_INSTRUCTIONS, packProblems, slug, toAgent, toPack, type Pack } from './packs'
+import { accessProblem, agentsMd, expandShortcut, fromAgent, MAX_INSTRUCTIONS, packProblems, slug, toAgent, toPack, type Pack } from './packs'
 
 const pack: Pack = {
   id: 'seller-insights',
@@ -84,5 +84,22 @@ describe('expandShortcut', () => {
   it('leaves everything else as typed', () => {
     expect(expandShortcut('/compact', pack.shortcuts)).toBe('/compact')
     expect(expandShortcut('what is /seller-snapshot?', pack.shortcuts)).toBe('what is /seller-snapshot?')
+  })
+})
+
+describe('accessProblem', () => {
+  it('accepts the three ways the marketplace can share, and an AD group by its name', () => {
+    expect(accessProblem({ level: 'public' })).toBeNull()
+    expect(accessProblem({ level: 'private' })).toBeNull()
+    expect(accessProblem({ level: 'ad_group', group: ' Seller-Insights.Team_1 ' })).toBeNull()
+  })
+
+  it('says what is missing or wrong', () => {
+    expect(accessProblem({ level: 'ad_group', group: '  ' })).toMatch(/AD group/)
+    expect(accessProblem({ level: 'ad_group' })).toMatch(/AD group/)
+    expect(accessProblem({ level: 'ad_group', group: 'a;b' })).toMatch(/letters, numbers/)
+    expect(accessProblem({ level: 'ad_group', group: 'x'.repeat(200) })).toMatch(/letters, numbers/)
+    expect(accessProblem({ level: 'everyone' })).toMatch(/Choose who/)
+    expect(accessProblem(null)).toMatch(/Choose who/)
   })
 })

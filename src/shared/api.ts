@@ -5,7 +5,7 @@
  * (src/preload/index.ts), and the renderer consumes it. Channel names live
  * here too, so the three layers can never drift apart.
  */
-import type { InstalledPack, Pack, PackListing } from './packs'
+import type { InstalledPack, Pack, PackAccess, PackListing } from './packs'
 import type { PermissionLevel } from './permissions'
 import type { PreviewTarget } from './preview'
 import type {
@@ -385,8 +385,8 @@ export interface PuppyApi {
   searchPacks(query: string): Promise<PackListing[]>
   /** Install a marketplace pack, or update it to the marketplace's latest. */
   installPack(id: string): Promise<InstalledPack[]>
-  /** Share a pack (or a new version) with everyone. */
-  publishPack(id: string): Promise<InstalledPack[]>
+  /** Share a pack (or a new version) with everyone, only the user, or one AD group. */
+  publishPack(id: string, access: PackAccess): Promise<InstalledPack[]>
   listMcpCatalog(): Promise<McpCatalogEntry[]>
   /** Starts the server once to check it works (and to download it), then adds it. `values` go one way: never back to the window. */
   addMcpCatalogServer(id: string, values: Record<string, string>): Promise<McpState>

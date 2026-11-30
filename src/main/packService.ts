@@ -1,4 +1,4 @@
-import type { InstalledPack, Pack, PackListing } from '@shared/packs'
+import { accessProblem, type InstalledPack, type Pack, type PackAccess, type PackListing } from '@shared/packs'
 import type { PackMarketplace } from './packMarketplace'
 import type { PackStore } from './packs'
 import type { PackHost } from './workspace'
@@ -53,12 +53,14 @@ export class PackService implements PackHost {
     return pack
   }
 
-  /** Share a pack (or a new version of it) with everyone. A built-in one is first saved as the user's own. */
-  async publish(id: string): Promise<InstalledPack> {
+  /** Share a pack (or a new version of it) with the people `access` names. A built-in one is first saved as the user's own. */
+  async publish(id: string, access: PackAccess): Promise<InstalledPack> {
+    const problem = accessProblem(access)
+    if (problem) throw new Error(problem)
     const pack = this.store.get(id)
     if (!pack) throw new Error('That pack is no longer on this Mac.')
     this.store.save(pack) // writes the agent file the marketplace takes
-    await this.market.publish(this.store.agentFile(id))
+    await this.market.publish(this.store.agentFile(id), access)
     return this.store.get(id) ?? pack
   }
 }

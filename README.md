@@ -136,8 +136,11 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   `MAX_INSTRUCTIONS` leaves room). Each folder already gets its own Code Puppy process. Its servers are saved **switched off**
   (`McpService.ensure`) and handed only to chats that ask for them (`sessionServers(include)`), so a pack never changes other chats.
   The chat remembers its pack (`SessionMeta.packId`) and reopens in the pack's folder, picking up newer rules. Shortcuts are
-  expanded in the renderer before sending, so the chat shows the prompt that was really sent. Sharing needs the marketplace
-  sign-in (MCP servers page). The built-in **Seller Insights** pack lists real marketplace servers (Seller360, WFS Business Insights,
+  expanded in the renderer before sending, so the chat shows the prompt that was really sent. Sharing asks who it is for, because
+  the marketplace has exactly three access levels (`public`, `private` = only the author, `ad_group` = one AD group, the way to reach
+  teammates and nobody else); `accessProblem` checks the choice before anything reaches Code Puppy. The marketplace needs its sign-in,
+  the same `marketplace_token` the MCP servers page signs in to, so the Packs page offers a Sign in button right beside that error.
+  E2E must never press Share (the marketplace is real); `e2e/packs.spec.ts` only checks the dialog and the read-only search. The built-in **Seller Insights** pack lists real marketplace servers (Seller360, WFS Business Insights,
   Annie, Aspectiva, Payments, Items Catalog, Eligibility, Datascout); its instructions say plainly which BigQuery tables the team
   could not read and that `wmt-ce-txn-dev.war_room_synthetic` is synthetic. Saving a built-in pack makes the user's own copy.
 - **Editing a chat's past is real, not cosmetic** (`src/main/history.ts`). Rewording a reply, "Save to chat" in the canvas, and

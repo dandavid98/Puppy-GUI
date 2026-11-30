@@ -83,7 +83,7 @@ export function PackEditor({ initial, mcp, onSave, onCancel }: Props) {
             {choices.map(({ id: server, label }) => (
               <li key={server}>
                 <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={servers.includes(server)} onChange={() => toggle(server)} />
+                  <input type="checkbox" checked={servers.includes(server)} onChange={() => toggle(server)} className="accent-accent" />
                   {label}
                 </label>
               </li>

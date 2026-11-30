@@ -65,3 +65,32 @@ test('a pack chat reopens in its pack, and removing the pack keeps its chats', a
   expect(existsSync(agentFile)).toBe(false)
   expect(await page().evaluate(() => window.puppy.listSessions())).toHaveLength(1)
 })
+
+// Nothing below may publish anything: the marketplace is real, and a signed-in test run would share a pack with real people.
+test('sharing asks who it is for, and will not go ahead until that is clear', async () => {
+  await page().getByRole('button', { name: 'Packs' }).click()
+  await page().getByRole('button', { name: 'Share Seller Insights' }).click()
+  const dialog = page().getByRole('dialog', { name: 'Share Seller Insights' })
+  const share = dialog.getByRole('button', { name: 'Share', exact: true })
+  await expect(dialog.getByRole('radio', { name: /^My team/ })).toBeChecked() // the narrowest way to share that still reaches teammates
+  await expect(share).toBeDisabled() // a team needs its AD group named
+  await dialog.getByLabel('AD group', { exact: true }).fill('bad;group')
+  await expect(dialog.getByRole('alert')).toContainText('letters, numbers, spaces and these marks')
+  await expect(dialog.getByRole('radio', { name: /^My team/ })).not.toHaveCSS('accent-color', 'auto') // the app's amber, not the browser's blue
+  await expect(share).toBeDisabled()
+  await shot(page(), 'pack-share')
+  await dialog.getByRole('radio', { name: /^Only me\b/ }).check()
+  await expect(dialog.getByLabel('AD group', { exact: true })).toHaveCount(0)
+  await expect(share).toBeEnabled()
+  await dialog.getByRole('radio', { name: /Everyone at Walmart/ }).check()
+  await expect(share).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click() // never press Share here
+  await expect(dialog).toBeHidden()
+})
+
+test('finding packs asks for the marketplace sign-in when there is none, in place', async () => {
+  await page().getByRole('button', { name: 'Packs' }).click()
+  await page().getByRole('button', { name: 'Search', exact: true }).click()
+  // Signed in, the search answers (with packs, or none); not signed in, it offers the sign-in right here.
+  await expect(page().getByRole('button', { name: 'Sign in' }).or(page().getByRole('list', { name: 'Shared packs' })).or(page().getByText('No shared packs found.'))).toBeVisible(AGENT)
+})

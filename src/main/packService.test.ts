@@ -53,8 +53,10 @@ describe('PackService', () => {
 
   it('publishes the saved agent file, saving a built-in pack as the user\'s own first', async () => {
     const { service, published, paths } = setup()
-    await service.publish('sellers')
+    await service.publish('sellers', { level: 'public' })
     expect(published).toEqual([join(paths.agents, 'sellers.json')])
-    await expect(service.publish('gone')).rejects.toThrow(/no longer/)
+    await expect(service.publish('gone', { level: 'public' })).rejects.toThrow(/no longer/)
+    await expect(service.publish('sellers', { level: 'ad_group', group: '' })).rejects.toThrow(/AD group/)
+    expect(published).toHaveLength(1) // the refused one was never sent
   })
 })

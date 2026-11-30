@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 import type { Attachment, ChatFolder, FolderPatch, HistoryEdit, SessionSummary, Settings, WorkspaceKind } from '@shared/api'
 import type { PermissionLevel } from '@shared/permissions'
-import { expandShortcut, type Pack } from '@shared/packs'
+import { expandShortcut, type Pack, type PackAccess } from '@shared/packs'
 import { isLocalUrl, previewTarget, webTarget, type PreviewTarget } from '@shared/preview'
 import { forgetDraft } from './drafts'
 import { targetOf, type Reply, type Sent } from './edits'
@@ -295,7 +295,7 @@ export function usePuppy() {
       savePack: async (pack: Pack) => dispatch({ type: 'packs', packs: await api.savePack(pack) }),
       removePack: async (id: string) => dispatch({ type: 'packs', packs: await api.removePack(id) }),
       installPack: async (id: string) => dispatch({ type: 'packs', packs: await api.installPack(id) }),
-      publishPack: async (id: string) => dispatch({ type: 'packs', packs: await api.publishPack(id) }),
+      publishPack: async (id: string, access: PackAccess) => dispatch({ type: 'packs', packs: await api.publishPack(id, access) }),
       searchPacks: api.searchPacks,
       openMcp: () => {
         dispatch({ type: 'view', view: 'mcp' })

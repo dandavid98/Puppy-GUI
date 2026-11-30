@@ -60,7 +60,7 @@ export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, s
   ipcMain.handle(Invoke.removePack, (_event, id) => packs.remove(String(id)))
   ipcMain.handle(Invoke.searchPacks, (_event, query) => packs.search(String(query ?? '')))
   ipcMain.handle(Invoke.installPack, async (_event, id) => (await packs.install(String(id)), packs.list()))
-  ipcMain.handle(Invoke.publishPack, async (_event, id) => (await packs.publish(String(id)), packs.list()))
+  ipcMain.handle(Invoke.publishPack, async (_event, id, access) => (await packs.publish(String(id), access), packs.list()))
 
   ipcMain.handle(Invoke.listConnections, () => connections.list())
   ipcMain.handle(Invoke.findConnectionFiles, () => findTokenFiles(searchHome()))
