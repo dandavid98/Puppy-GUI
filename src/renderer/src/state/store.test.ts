@@ -152,6 +152,11 @@ describe('the sidebar row of a conversation', () => {
     expect(state.sessions).toEqual([{ ...summary('s1', 'Write me a poem about puppies') }])
   })
 
+  it("remembers the pack a conversation started in, so its row says so before the real list arrives", () => {
+    const opened: Action = { type: 'opened', session: { sessionId: 's1', cwd: '/packs/p', kind: 'chat', permission: 'standard', model: null, configOptions: [], packId: 'p' } }
+    expect(run(fresh(), opened, send('hello')).sessions[0]).toMatchObject({ packId: 'p' })
+  })
+
   it('is titled from the attachments when there is no text', () => {
     const image: Attachment = { kind: 'text', name: 'notes.txt', mimeType: 'text/plain', text: 'x' }
     expect(run(fresh(), send('  ', [image])).sessions[0].title).toBe('notes.txt')

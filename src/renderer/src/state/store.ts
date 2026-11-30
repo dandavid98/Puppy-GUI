@@ -1,6 +1,7 @@
 import type { AvailableCommand, SessionConfigOption, SessionNotification } from '@agentclientprotocol/sdk'
 import type { PreviewTarget } from '@shared/preview'
 import type { AgentStatus, Attachment, ChatFolder, McpState, ModelSwitch, OpenedSession, PermissionPrompt, QuotaSnapshot, SessionSummary, Settings, VpnStatus, WorkspaceKind } from '@shared/api'
+import type { InstalledPack } from '@shared/packs'
 import type { PermissionLevel } from '@shared/permissions'
 import { previewForCompletedCall, previewForReply, type AutoPreview } from './autoPreview'
 import { switchingChange } from '@shared/modelFallback'
@@ -49,7 +50,11 @@ export interface AppState {
   modelContexts: Record<string, number>
   /** Set when the model list could not be fetched, so the UI can offer a retry. */
   modelError: boolean
-  view: 'conversation' | 'settings' | 'agents' | 'mcp'
+  view: 'conversation' | 'settings' | 'agents' | 'mcp' | 'packs'
+  /** The packs on this Mac (see @shared/packs). */
+  packs: InstalledPack[]
+  /** The pack the chat about to start belongs to; null is a plain chat. */
+  newChatPack: string | null
   /** Text to start a new conversation's message with (e.g. "Ask for this agent"); `id` tells repeats apart. */
   draft: { text: string; id: number } | null
   /** The user's MCP servers and marketplace sign-in; null until read. */
@@ -94,6 +99,8 @@ export type Action =
   | { type: 'view'; view: AppState['view'] }
   /** Start a new chat with this text already in the box. */
   | { type: 'ask'; text: string }
+  | { type: 'packs'; packs: InstalledPack[] }
+  | { type: 'startInPack'; packId: string }
   | { type: 'mcp'; state: McpState }
   | { type: 'removed'; sessionId: string }
   | { type: 'permission'; prompt: PermissionPrompt }
@@ -121,6 +128,8 @@ export const initialState: AppState = {
   modelContexts: {},
   modelError: false,
   view: 'conversation',
+  packs: [],
+  newChatPack: null,
   draft: null,
   mcp: null,
   vpn: 'unknown',
@@ -211,6 +220,7 @@ function withRow(state: AppState, action: Extract<Action, { type: 'sent' }>): Ap
     contextTokens: null,
     pinned: false,
     folderId: null,
+    ...(thread.packId && { packId: thread.packId }),
   }
   return { ...state, sessions: [row, ...state.sessions] }
 }
@@ -245,6 +255,7 @@ export function reducer(state: AppState, action: Action): AppState {
         draft: null, // it was sent (or the user went elsewhere): a later new chat starts empty
         newChatPermission: 'standard', // the choices were for that chat; the next one starts standard, on the default model
         newChatModel: null,
+        newChatPack: null,
         preview: null,
         mode: session.kind,
         folder: session.kind === 'code' ? session.cwd : state.folder,
@@ -263,7 +274,7 @@ export function reducer(state: AppState, action: Action): AppState {
       }
     }
     case 'mode':
-      return { ...state, mode: action.mode, activeId: null, view: 'conversation', preview: null, draft: null }
+      return { ...state, mode: action.mode, activeId: null, view: 'conversation', preview: null, draft: null, newChatPack: null }
     case 'folder':
       return { ...state, folder: action.folder, mode: 'code', activeId: null, view: 'conversation', preview: null }
     case 'update': {
@@ -330,7 +341,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'view':
       return { ...state, view: action.view }
     case 'ask':
-      return { ...state, mode: 'chat', activeId: null, view: 'conversation', preview: null, draft: { text: action.text, id: (state.draft?.id ?? 0) + 1 } }
+      return { ...state, mode: 'chat', activeId: null, view: 'conversation', preview: null, newChatPack: null, draft: { text: action.text, id: (state.draft?.id ?? 0) + 1 } }
+    case 'packs':
+      return { ...state, packs: action.packs }
+    case 'startInPack':
+      return { ...state, mode: 'chat', activeId: null, view: 'conversation', preview: null, draft: null, newChatPack: action.packId }
     case 'mcp':
       return { ...state, mcp: action.state }
     case 'removed': {

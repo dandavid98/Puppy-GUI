@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import type { AvailableCommand } from '@agentclientprotocol/sdk'
-import { FolderOpen, PawPrint } from 'lucide-react'
+import { FolderOpen, Package, PawPrint, X } from 'lucide-react'
 import type { Attachment, WorkspaceKind } from '@shared/api'
+import type { InstalledPack } from '@shared/packs'
 import { folderName, greeting, prettyPath } from '../lib/format'
 import { homeDraftId, useDraft } from '../state/drafts'
 import { Composer } from './Composer'
@@ -16,6 +17,9 @@ interface Props {
   modelPicker: ReactNode
   contextMeter: ReactNode
   commands: AvailableCommand[]
+  /** The pack this chat will start in: its starters show instead of the usual ones. */
+  pack?: InstalledPack
+  onLeavePack?: () => void
   onSend: (text: string, attachments: Attachment[]) => Promise<void>
   onChooseFolder: () => void
   onSelectFolder: (folder: string) => void
@@ -31,7 +35,7 @@ const STARTERS = [
 ]
 
 /** The empty state: greeting, a big composer, and quick starts. */
-export function Home({ mode, name, folder, recentFolders, permissionPicker, modelPicker, contextMeter, commands, onSend, onChooseFolder, onSelectFolder, initialDraft }: Props) {
+export function Home({ mode, name, folder, recentFolders, permissionPicker, modelPicker, contextMeter, commands, pack, onLeavePack, onSend, onChooseFolder, onSelectFolder, initialDraft }: Props) {
   const [draft, setDraft] = useDraft(homeDraftId(mode), initialDraft)
   const [sending, setSending] = useState(false)
   const isCode = mode === 'code'
@@ -49,6 +53,21 @@ export function Home({ mode, name, folder, recentFolders, permissionPicker, mode
           <PawPrint size={34} aria-hidden className="text-accent" />
           {isCode ? 'What are we building?' : name ? `${greeting()}, ${name}` : greeting()}
         </h1>
+
+        {pack && !isCode && (
+          <p className="mb-4 flex items-center justify-center gap-2 text-sm text-muted">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-3 py-1 text-ink">
+              <Package size={14} aria-hidden className="text-accent" />
+              {pack.name}
+              {onLeavePack && (
+                <button type="button" onClick={onLeavePack} aria-label={`Leave ${pack.name}`} title="Start a plain chat instead" className="-mr-1 rounded-full p-0.5 text-muted hover:text-ink">
+                  <X size={12} aria-hidden />
+                </button>
+              )}
+            </span>
+            {pack.shortcuts.length > 0 && <span>Type / for {pack.shortcuts.map((shortcut) => `/${shortcut.name}`).slice(0, 2).join(', ')}{pack.shortcuts.length > 2 ? '...' : ''}</span>}
+          </p>
+        )}
 
         <Composer
           value={draft}
@@ -82,11 +101,11 @@ export function Home({ mode, name, folder, recentFolders, permissionPicker, mode
                 </button>
               ))
           ) : (
-            STARTERS.map((starter) => (
+            (pack?.starters.length ? pack.starters : STARTERS).map((starter) => (
                 <button
                   key={starter}
                   type="button"
-                  onClick={() => setDraft(`${starter}: `)}
+                  onClick={() => setDraft(pack?.starters.length ? starter : `${starter}: `)} // a pack's starters are whole questions; the usual ones are the start of one
                   className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:bg-raised hover:text-ink"
                 >
                   {starter}

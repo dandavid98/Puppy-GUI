@@ -1,4 +1,4 @@
-import { AGENT, expect, sendAndWait, shot, sidebar, test, useApp } from './fixtures'
+import { AGENT, expect, sendAndWait, shot, sidebar, test, useApp, useSmallModel } from './fixtures'
 import { noisyPng } from './noisyPng'
 
 const { page } = useApp()
@@ -91,7 +91,10 @@ test('a huge image (over the old 5 MB limit) is shrunk to fit and still sent', a
   // And the model really accepts it (a 9.7 MB image would have been refused).
   await sendAndWait(page(), 'Reply with exactly one word: seen')
   const log = page().getByRole('log', { name: 'Conversation' })
-  await expect(log.locator('.prose').last()).toContainText(/seen/i, AGENT)
+  // What it says is up to the model (a small one may describe the noise instead of obeying): that it answered, and did not refuse, is the point.
+  const reply = log.locator('.prose').last()
+  await expect(reply).not.toHaveText('', AGENT)
+  await expect(reply).not.toContainText(/run failed|too large|exceeds/i)
   await expect(page().getByRole('status').getByText(/was shrunk to fit/)).toHaveCount(0) // the note clears once sent
 })
 
@@ -116,6 +119,7 @@ test('a new chat gets its sidebar row the moment you send, not when the reply en
   const rows = sidebar(page()).locator('li > button')
   const before = await rows.count()
 
+  await useSmallModel(page())
   await page().getByLabel('Message Code Puppy').fill('Write a 300 word story about a puppy who learns to code.')
   await page().keyboard.press('Enter')
 

@@ -9,10 +9,12 @@ import { CanvasPanel } from './components/CanvasPanel'
 import { ContextMeter } from './components/ContextMeter'
 import { McpView } from './components/McpView'
 import { ModelPicker } from './components/ModelPicker'
+import { PacksView } from './components/PacksView'
 import { PermissionPicker } from './components/PermissionPicker'
 import { SettingsView } from './components/SettingsView'
 import { Sidebar } from './components/Sidebar'
 import { ThreadView } from './components/ThreadView'
+import { packCommands } from './lib/commands'
 import { recentFolders } from './lib/format'
 import { tweakPrompt } from './lib/rewrite'
 import { useCanvas } from './state/canvas'
@@ -27,6 +29,8 @@ export function App() {
   const summary = state.sessions.find((session) => session.sessionId === state.activeId)
   const firstMessage = thread?.items.find((item) => item.type === 'user')
   const title = summary?.title ?? (firstMessage && 'text' in firstMessage ? firstMessage.text : null)
+  const pack = state.packs.find((candidate) => candidate.id === (thread ? thread.packId : state.newChatPack))
+  const commands = useMemo(() => [...packCommands(pack?.shortcuts ?? []), ...state.commands], [pack, state.commands])
   const { canvas, open: openCanvas } = useCanvas(thread ?? undefined, (text) => void actions.send(text), actions.editReply)
   // Chats only (in a code session, forgetting would not undo what was done to files), and never mid-reply.
   const edits =
@@ -93,6 +97,15 @@ export function App() {
         />
       )
     }
+    if (state.view === 'packs') {
+      return (
+        <PacksView
+          packs={state.packs}
+          mcp={state.mcp}
+          actions={{ startChat: actions.startPackChat, save: actions.savePack, remove: actions.removePack, install: actions.installPack, publish: actions.publishPack, search: actions.searchPacks }}
+        />
+      )
+    }
     if (state.view === 'mcp') {
       return (
         <McpView
@@ -137,7 +150,7 @@ export function App() {
           permissionPicker={permissionPicker}
           modelPicker={modelPicker}
           contextMeter={contextMeter}
-          commands={state.commands}
+          commands={commands}
           edits={edits}
           onSend={(text, attachments) => void actions.send(text, attachments)}
           onStop={() => actions.cancel(thread.sessionId)}
@@ -148,7 +161,7 @@ export function App() {
     }
     return (
       <Home
-        key={`${state.mode}-${state.draft?.id ?? 0}`} // each mode has its own box (and kept text); a new "Ask for this agent" fills it afresh
+        key={`${state.mode}-${state.draft?.id ?? 0}-${state.newChatPack ?? ''}`} // each mode has its own box (and kept text); a new "Ask for this agent" fills it afresh
         initialDraft={state.draft?.text}
         mode={state.mode}
         name={state.settings?.displayName ?? ''}
@@ -157,7 +170,9 @@ export function App() {
         permissionPicker={permissionPicker}
         modelPicker={modelPicker}
         contextMeter={contextMeter}
-        commands={state.commands}
+        commands={commands}
+        pack={pack}
+        onLeavePack={() => actions.newConversation('chat')}
         onSend={actions.send}
         onChooseFolder={() => void actions.chooseFolder()}
         onSelectFolder={actions.selectFolder}
@@ -186,6 +201,7 @@ export function App() {
               onTheme={(theme) => void actions.updateSettings({ theme })}
               onSettings={actions.openSettings}
               onAgents={actions.openAgents}
+              onPacks={actions.openPacks}
               onMcp={actions.openMcp}
               onCollapse={() => setSidebarOpen(false)}
             />

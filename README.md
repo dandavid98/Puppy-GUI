@@ -125,6 +125,21 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   `allow-same-origin` (they need their own origin); the app refuses to frame its own origin, and `X-Frame-Options` /
   `frame-ancestors` are stripped for localhost sub-frames only (`withoutFramingBlocks`).
 - Electron treats an executable named `Electron` as a dev copy, so `make-app.sh` renames it to `Puppy`.
+- **Packs** (`src/shared/packs.ts`, `src/main/packs.ts`, `packService.ts`, `packMarketplace.ts`, `builtinPacks.ts`). A pack is a team's setup in
+  one piece: rules, MCP servers, starter questions and `/shortcuts`. It is saved as an ordinary **Code Puppy JSON agent** tagged
+  `puppy-pack`, in `~/.code_puppy/agents`, so it works in the terminal and **is shared through the Puppy Agent Marketplace**
+  (Code Puppy's own `marketplace_*` functions, run like the MCP marketplace's): a teammate installs it from Packs > Find packs, and
+  Code Puppy's installed-agent auto-update delivers new versions. The agent's `system_prompt` is the pack's instructions; what only
+  Puppy uses rides in a `<!-- puppy-pack:v1 {...} -->` block at its end, the one field the marketplace keeps as written.
+  *How a pack changes a chat:* ACP's `set_mode` is a no-op and the current agent is per Puppy process, so instead each pack gets a
+  folder (`<userData>/packs/<id>`) whose `.code_puppy/AGENTS.md` Code Puppy reads as that chat's rules (10,000 characters per file;
+  `MAX_INSTRUCTIONS` leaves room). Each folder already gets its own Code Puppy process. Its servers are saved **switched off**
+  (`McpService.ensure`) and handed only to chats that ask for them (`sessionServers(include)`), so a pack never changes other chats.
+  The chat remembers its pack (`SessionMeta.packId`) and reopens in the pack's folder, picking up newer rules. Shortcuts are
+  expanded in the renderer before sending, so the chat shows the prompt that was really sent. Sharing needs the marketplace
+  sign-in (MCP servers page). The built-in **Seller Insights** pack lists real marketplace servers (Seller360, WFS Business Insights,
+  Annie, Aspectiva, Payments, Items Catalog, Eligibility, Datascout); its instructions say plainly which BigQuery tables the team
+  could not read and that `wmt-ce-txn-dev.war_room_synthetic` is synthetic. Saving a built-in pack makes the user's own copy.
 - **Editing a chat's past is real, not cosmetic** (`src/main/history.ts`). Rewording a reply, "Save to chat" in the canvas, and
   editing a sent message (which forgets it and everything after) rewrite Code Puppy's own saved history
   (`~/.code_puppy/autosaves/acp/<session>.json`, pydantic-ai messages in a `format: 2` envelope), then `session/load` it again:

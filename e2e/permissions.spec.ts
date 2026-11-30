@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AGENT, expect, shot, test, useApp } from './fixtures'
+import { AGENT, expect, shot, test, useApp, useSmallModel } from './fixtures'
 
 const project = mkdtempSync(join(tmpdir(), 'puppy-e2e-permissions-'))
 const { app, page } = useApp()
@@ -13,6 +13,7 @@ const choose = async (label: string) => {
 }
 /** Sends without waiting for the turn to end: with "ask", the turn stops at the question. */
 const send = async (text: string) => {
+  await useSmallModel(page())
   await page().getByLabel('Message Code Puppy').fill(text)
   await page().keyboard.press('Enter')
 }

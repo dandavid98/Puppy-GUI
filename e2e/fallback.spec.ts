@@ -66,7 +66,7 @@ test('turning it off keeps the models, and the setting survives a reload of the 
 test('a chat says so when Puppy switched models for it, in the models\' own names', async () => {
   await page().getByRole('button', { name: 'Close settings' }).click()
   await page().getByRole('button', { name: 'New chat' }).click()
-  await sendAndWait(page(), 'Say only the word hi.')
+  await sendAndWait(page(), 'Say only the word hi.', { keepModel: true })
   const { sessionId, options } = await page().evaluate(async () => {
     const [saved] = await window.puppy.listSessions()
     return { sessionId: saved.sessionId, options: await window.puppy.getConfigOptions() }

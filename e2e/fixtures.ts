@@ -55,8 +55,36 @@ export function useApp(extraEnv: Record<string, string> = {}): { app: () => Elec
   return { app: () => app, page: () => page }
 }
 
-/** Send a message from whichever composer is on screen and wait for the turn to end. */
-export async function sendAndWait(page: Page, text: string): Promise<void> {
+/**
+ * Real prompts spend real model quota, and the default model (the user's own Code Puppy setting, shared with their terminal)
+ * is often a large one whose quota is the first to run out. So a new chat starts on a small model, chosen for that chat only
+ * through the home screen's picker: the default itself is never touched. The picker shows what each model costs; a "free"
+ * one is chosen (Haiku if there is one, or PUPPY_E2E_MODEL: the exact name of any model). It then checks the picker really
+ * changed: a chat that quietly ran on the big model failed with a quota error that looked like a bug in the feature under
+ * test. Does nothing in a chat that exists already.
+ */
+export async function useSmallModel(page: Page): Promise<string | null> {
+  if (await page.getByRole('log', { name: 'Conversation' }).count()) return null
+  const picker = page.getByRole('button', { name: /^Model:/ })
+  await expect(picker).toBeVisible(AGENT) // the model list arrives a moment after boot: skipping here ran chats on the big model
+  await picker.click()
+  const options = page.getByRole('listbox', { name: 'Model' }).getByRole('option')
+  const rows = (await options.allInnerTexts()).map((text) => text.split('\n').map((part) => part.trim()))
+  const wanted = process.env.PUPPY_E2E_MODEL
+  const free = rows.filter(([, cost]) => cost === 'free').map(([name]) => name)
+  const name = wanted ?? free.find((candidate) => /haiku/i.test(candidate)) ?? free[0]
+  if (!name) throw new Error('No free model in the model menu; set PUPPY_E2E_MODEL to the model these tests may use.')
+  await options.filter({ has: page.getByText(name, { exact: true }) }).first().click()
+  await expect(picker).toHaveAccessibleName(`Model: ${name}`)
+  return name
+}
+
+/**
+ * Send a message from whichever composer is on screen and wait for the turn to end. A new chat starts on a small
+ * model (see useSmallModel); `keepModel` is for specs that choose a chat's model themselves.
+ */
+export async function sendAndWait(page: Page, text: string, { keepModel = false } = {}): Promise<void> {
+  if (!keepModel) await useSmallModel(page)
   await page.getByLabel('Message Code Puppy').fill(text)
   await page.keyboard.press('Enter')
   const log = page.getByRole('log', { name: 'Conversation' })

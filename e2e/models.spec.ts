@@ -25,12 +25,12 @@ test("a model chosen in one chat stays in that chat: the next new chat starts on
   await page().evaluate(() => window.puppy.updateSettings({ smartTitles: false })) // keep titles predictable
   await page().getByRole('button', { name: 'New chat' }).click()
   defaultName = await shownName()
-  await sendAndWait(page(), 'Say only the word one.')
+  await sendAndWait(page(), 'Say only the word one.', { keepModel: true })
   chosenName = await chooseOther(defaultName)
 
   await page().getByRole('button', { name: 'New chat' }).click()
   await expect(picker()).toHaveAccessibleName(`Model: ${defaultName}`) // what used to show the other chat's model
-  await sendAndWait(page(), 'Say only the word two.')
+  await sendAndWait(page(), 'Say only the word two.', { keepModel: true })
   await expect(picker()).toHaveAccessibleName(`Model: ${defaultName}`)
   await shot(page(), 'model-new-chat-default')
 
@@ -55,7 +55,7 @@ test('a reopened chat gets its own model back from Code Puppy; one that never ch
 test('choosing a model on the home screen is for the chat about to start only', async () => {
   await page().getByRole('button', { name: 'New chat' }).click()
   const forThisOne = await chooseOther(defaultName)
-  await sendAndWait(page(), 'Say only the word three.')
+  await sendAndWait(page(), 'Say only the word three.', { keepModel: true })
   await expect(picker()).toHaveAccessibleName(`Model: ${forThisOne}`)
   await page().getByRole('button', { name: 'New chat' }).click()
   await expect(picker()).toHaveAccessibleName(`Model: ${defaultName}`)
@@ -72,7 +72,7 @@ test("putting a chat on a model that is neither of the two turns automatic switc
 
   await page().getByRole('button', { name: 'Close settings' }).click()
   await page().getByRole('button', { name: 'New chat' }).click()
-  await sendAndWait(page(), 'Say only the word four.')
+  await sendAndWait(page(), 'Say only the word four.', { keepModel: true })
   const log = page().getByRole('log', { name: 'Conversation' })
   const third = await chooseOther(defaultName, secondaryName)
   await expect(log.getByRole('status').filter({ hasText: 'Automatic model switching is off in this chat' })).toContainText(`while it uses ${third}`)

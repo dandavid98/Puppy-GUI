@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 import type { Attachment, ChatFolder, FolderPatch, HistoryEdit, SessionSummary, Settings, WorkspaceKind } from '@shared/api'
 import type { PermissionLevel } from '@shared/permissions'
+import { expandShortcut, type Pack } from '@shared/packs'
 import { isLocalUrl, previewTarget, webTarget, type PreviewTarget } from '@shared/preview'
 import { forgetDraft } from './drafts'
 import { targetOf, type Reply, type Sent } from './edits'
@@ -67,6 +68,7 @@ export function usePuppy() {
     void api.getQuota().then((quota) => dispatch({ type: 'quota', quota }))
     void api.getVpnStatus().then((status) => dispatch({ type: 'vpn', status }))
     void api.getUpdateAvailable().then((available) => dispatch({ type: 'updateAvailable', available }))
+    void api.listPacks().then((packs) => dispatch({ type: 'packs', packs }), () => undefined)
     void api.getModelContexts().then((contexts) => dispatch({ type: 'modelContexts', contexts }))
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe())
   }, [refreshSessions])
@@ -85,7 +87,7 @@ export function usePuppy() {
     loadModels()
   }, [state.status.state, refreshSessions, loadModels])
 
-  const { activeId, mode, folder, threads, pendingUrl, newChatPermission, newChatModel } = state
+  const { activeId, mode, folder, threads, pendingUrl, newChatPermission, newChatModel, newChatPack, packs } = state
   const defaultModel = (state.model?.currentValue as string | undefined) ?? null
   const activeRef = useRef(activeId)
   activeRef.current = activeId
@@ -113,10 +115,13 @@ export function usePuppy() {
   const send = useCallback(
     async (text: string, attachments: Attachment[] = []) => {
       dispatch({ type: 'notice', message: null })
+      // A pack's shortcut ("/seller-snapshot 123") stands for the prompt it was made for.
+      const packId = activeId ? threads[activeId]?.packId : newChatPack
+      text = expandShortcut(text, packs.find((pack) => pack.id === packId)?.shortcuts ?? [])
       let sessionId = activeId
       try {
         if (!sessionId) {
-          const session = await api.newSession(mode, folder ?? undefined)
+          const session = await api.newSession(mode, folder ?? undefined, newChatPack ?? undefined)
           dispatch({ type: 'opened', session })
           sessionId = session.sessionId
           try {
@@ -138,7 +143,7 @@ export function usePuppy() {
       }
       void refreshSessions()
     },
-    [activeId, mode, folder, newChatPermission, newChatModel, refreshSessions],
+    [activeId, mode, folder, newChatPermission, newChatModel, newChatPack, packs, threads, refreshSessions],
   )
 
   const open = useCallback(
@@ -281,6 +286,17 @@ export function usePuppy() {
       loadAppInfo: api.getAppInfo,
       revealLog: () => void api.revealLog(),
       openAgents: go({ type: 'view', view: 'agents' }),
+      openPacks: () => {
+        dispatch({ type: 'view', view: 'packs' })
+        void api.listPacks().then((packs) => dispatch({ type: 'packs', packs }), () => undefined) // a pack may have been updated from the marketplace
+      },
+      startPackChat: (packId: string) => dispatch({ type: 'startInPack', packId }),
+      // The Packs page shows its own errors, next to what failed.
+      savePack: async (pack: Pack) => dispatch({ type: 'packs', packs: await api.savePack(pack) }),
+      removePack: async (id: string) => dispatch({ type: 'packs', packs: await api.removePack(id) }),
+      installPack: async (id: string) => dispatch({ type: 'packs', packs: await api.installPack(id) }),
+      publishPack: async (id: string) => dispatch({ type: 'packs', packs: await api.publishPack(id) }),
+      searchPacks: api.searchPacks,
       openMcp: () => {
         dispatch({ type: 'view', view: 'mcp' })
         void api.getMcpState().then((mcp) => dispatch({ type: 'mcp', state: mcp }), () => undefined)
