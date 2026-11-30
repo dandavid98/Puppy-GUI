@@ -2,11 +2,12 @@ import { EventEmitter } from 'node:events'
 import { mkdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { ClientContext, ContentBlock, McpServer, NewSessionResponse, PromptResponse, SessionConfigOption, SessionInfo, SessionNotification } from '@agentclientprotocol/sdk'
-import type { Attachment, ModelSwitch, OpenedSession, SessionSummary, TurnResult, WorkspaceKind } from '@shared/api'
+import type { Attachment, HistoryEdit, ModelSwitch, OpenedSession, SessionSummary, TurnResult, WorkspaceKind } from '@shared/api'
 import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
 import type { PermissionLevel } from '@shared/permissions'
 import { cleanTitle, titleFrom, titlePrompt, titleSource } from '@shared/titles'
 import { estimateContext, readTurnUsage } from './context'
+import { editSavedHistory, isHistoryEdit } from './history'
 import type { AgentPool } from './acp/agentPool'
 import { ChatModels, type SetOption } from './chatModels'
 import { confirmedLevel, PermissionLevels } from './acp/permissionLevels'
@@ -264,6 +265,20 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     return this.runPrompt(sessionId, first.toolCalls > 0 ? [...blocks, { type: 'text', text: RETRY_NOTE }] : blocks)
   }
 
+  /** Sessions with a turn running: until it ends, their saved history is Code Puppy's to write. */
+  private readonly running = new Set<string>()
+
+  /**
+   * Reword a reply, or forget a message of the user's and what followed. Chats only: in a code session,
+   * forgetting would not undo what was done to its files. Load the session again to see the result.
+   */
+  editHistory(sessionId: string, edit: unknown): void {
+    if (!isHistoryEdit(edit)) throw new Error('That is not an edit Puppy knows how to make.')
+    if (this.index.get(sessionId)?.kind !== 'chat') throw new Error('Only chats can be edited.')
+    if (this.running.has(sessionId)) throw new Error('Wait for Code Puppy to finish replying first.')
+    editSavedHistory(sessionId, edit satisfies HistoryEdit)
+  }
+
   /** One prompt turn, with its tool calls counted (each one costs a model request). */
   private async runPrompt(sessionId: string, prompt: ContentBlock[]): Promise<{ response: PromptResponse; toolCalls: number }> {
     const toolCallIds = new Set<string>()
@@ -271,11 +286,13 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
       if (from === sessionId && update.sessionUpdate === 'tool_call') toolCallIds.add(update.toolCallId)
     }
     this.agents.on('sessionUpdate', count)
+    this.running.add(sessionId)
     try {
       const context = await this.contextFor(sessionId)
       const response = await context.request('session/prompt', { sessionId, prompt })
       return { response, toolCalls: toolCallIds.size }
     } finally {
+      this.running.delete(sessionId)
       this.agents.off('sessionUpdate', count)
       this.emit('turn')
     }

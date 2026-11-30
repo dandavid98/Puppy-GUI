@@ -258,6 +258,21 @@ export interface ChatFolder {
 
 export type FolderPatch = Partial<Pick<ChatFolder, 'name' | 'pinned' | 'collapsed'>>
 
+/** A message on screen, found again in Code Puppy's saved history by what it says. */
+export interface HistoryTarget {
+  kind: 'user' | 'assistant'
+  /** Its text, as the chat shows it. */
+  text: string
+  /** How many earlier messages of the same kind say the same thing, so repeats are told apart. */
+  occurrence: number
+}
+
+export type HistoryEdit =
+  /** A reply of Code Puppy's, reworded by the user. */
+  | { type: 'replaceReply'; target: HistoryTarget; text: string }
+  /** Forget one of the user's messages and everything after it, to ask again differently. */
+  | { type: 'cutFrom'; target: HistoryTarget }
+
 /** What the UI needs after `session/new` or `session/load`. */
 export interface OpenedSession {
   /** How much Code Puppy may do in this chat without asking. */
@@ -296,6 +311,11 @@ export interface PuppyApi {
   listSessions(): Promise<SessionSummary[]>
   newSession(kind: WorkspaceKind, cwd?: string): Promise<OpenedSession>
   loadSession(sessionId: string, cwd: string): Promise<OpenedSession>
+  /**
+   * Rewrite an idle chat's saved history (Code Puppy really remembers the change). Rejects, changing nothing,
+   * if the message cannot be found exactly. Load the session again afterwards to see the result.
+   */
+  editHistory(sessionId: string, edit: HistoryEdit): Promise<void>
   /** Changes how much Code Puppy may do in a chat without asking. Rejects (and changes nothing) if Code Puppy cannot honor it. */
   setPermissionLevel(sessionId: string, level: PermissionLevel): Promise<PermissionLevel>
   renameSession(sessionId: string, title: string): Promise<void>
@@ -397,6 +417,7 @@ export const Invoke = {
   listSessions: 'session:list',
   newSession: 'session:new',
   loadSession: 'session:load',
+  editHistory: 'session:edit-history',
   setPermissionLevel: 'session:set-permission',
   renameSession: 'session:rename',
   deleteSession: 'session:delete',

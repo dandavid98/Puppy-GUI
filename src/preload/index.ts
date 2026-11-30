@@ -21,6 +21,7 @@ const api: PuppyApi = {
   listSessions: () => ipcRenderer.invoke(Invoke.listSessions),
   newSession: (kind, cwd) => ipcRenderer.invoke(Invoke.newSession, kind, cwd),
   loadSession: (sessionId, cwd) => ipcRenderer.invoke(Invoke.loadSession, sessionId, cwd),
+  editHistory: (sessionId, edit) => ipcRenderer.invoke(Invoke.editHistory, sessionId, edit),
   setPermissionLevel: (sessionId, level) => ipcRenderer.invoke(Invoke.setPermissionLevel, sessionId, level),
   renameSession: (sessionId, title) => ipcRenderer.invoke(Invoke.renameSession, sessionId, title),
   deleteSession: (sessionId) => ipcRenderer.invoke(Invoke.deleteSession, sessionId),
