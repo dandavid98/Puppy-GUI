@@ -7,7 +7,8 @@ import type { InstalledPack } from './packs'
  *  - needs-setup: a key or setting it needs is missing.
  *  - wrong-address: its address does not exist (DNS has never heard of it) while other servers' addresses do, so the network is
  *    fine and the fault is the address: a wrong one in the listing.
- *  - offline: nothing at all answers, not even the addresses of the others: the network, perhaps the VPN. Only this one points at the VPN.
+ *  - offline: nothing at all answers, not even the addresses of the others. (Whether that is the VPN is for the app's own VPN check and
+ *    banner to say: a status here only reports what was seen, and never names a cause it has not measured.)
  *  - unreachable: its address exists, but it did not accept a connection.
  *  - local: it runs on this Mac, so there is nothing to reach.
  * A chat is started without a server that is missing its sign-in or setup (see toAcpServers), and Code Puppy leaves out one that cannot
@@ -63,11 +64,11 @@ export const STATUS_DETAIL: Record<PackSourceStatus, string> = {
   reachable: 'Its address answers, and nothing it needs is missing (a server that needs the sign-in has it). It can still refuse your account.',
   'needs-sign-in': "It needs your marketplace sign-in, and there isn't a valid one. Chats start without its tools until you sign in.",
   'needs-setup': 'A key or setting it needs is missing. Chats start without its tools.',
-  'wrong-address': "Its address isn't in DNS, but the addresses of your other servers are, so this isn't the VPN: the listing most likely has the wrong address. Chats go on without its tools.",
-  offline: "None of your servers' addresses answer, so you may be off the Walmart VPN (or Eagle WiFi). Chats go on without their tools.",
+  'wrong-address': "Its address isn't in DNS, but the addresses of your other servers are, so the listing most likely has the wrong address. Chats go on without its tools.",
+  offline: "None of your servers' addresses answer, not even the ones that usually do, so check your connection. Chats go on without their tools.",
   unreachable: "Its address exists, but it didn't accept a connection in time: it may be down, or blocked from here. Chats go on without its tools.",
   local: 'It runs on this Mac.',
-  'not-added': "Puppy couldn't add it from the marketplace yet (sign in, and be on the VPN). Chats start without it.",
+  'not-added': "Puppy couldn't add it from the marketplace yet (sign in, then check again). Chats start without it.",
 }
 
 /** Without that server's tools, a chat goes on regardless. */
@@ -99,9 +100,8 @@ export function packSourcesProblem(packName: string, sources: readonly PackSourc
   if (!out.length) return null
   const which = out.map((source) => `${source.displayName} (${STATUS_IN_SENTENCE[source.status]})`).join(', ')
   const count = out.length === sources.length ? `any of its ${sources.length}` : `${out.length} of its ${sources.length}`
-  const vpn = out.some((source) => source.status === 'offline') ? " If you're not on the Walmart VPN (or Eagle WiFi), connect first." : ''
   return {
-    text: `${packName} can't use ${count} data sources right now, so it answers without them: ${which}.${vpn}`,
+    text: `${packName} can't use ${count} data sources right now, so it answers without them: ${which}.`,
     signIn: out.some((source) => source.status === 'needs-sign-in' || source.status === 'not-added'),
   }
 }

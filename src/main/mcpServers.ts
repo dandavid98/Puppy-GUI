@@ -228,8 +228,8 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
    * How each saved server stands right now (see McpServerStatus), switched on or not: whether a chat that asked for it would
    * really get its tools. Reads the saved sign-in (never opens a browser, never spends anything) and asks each address what it shows.
    *
-   * It says only what it saw. A name that does not exist is the VPN's fault only if the other names do not exist either: when the
-   * others answer, the network is fine and the address is the problem.
+   * It says only what it saw. A name that does not exist points at the network only if the other names do not exist either: when the
+   * others answer, the network is fine and the address is the problem. It never names the VPN: the app has its own check for that.
    */
   async check(): Promise<McpServerCheck[]> {
     const token = this.servers.some((server) => server.variables.includes(TOKEN_VARIABLE)) ? await this.freshToken() : null

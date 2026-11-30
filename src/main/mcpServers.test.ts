@@ -334,7 +334,7 @@ describe('McpService: how each saved server stands (check)', () => {
     expect(await statuses(service)).toEqual({ one: 'needs-sign-in' })
   })
 
-  it("blames the address, not the VPN, when its name does not exist while the others' names do", async () => {
+  it("blames the address when its name does not exist while the others' names do", async () => {
     const { service } = setup({ reach: async (url) => (url.includes('two') ? 'unknown-host' : 'answers') })
     await service.add('one')
     await service.add('two')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isUsable, packSources, packSourcesProblem, packsUsing, type McpServerCheck } from './mcpStatus'
+import { isUsable, packSources, packSourcesProblem, packsUsing, STATUS_DETAIL, STATUS_LABEL, type McpServerCheck, type PackSourceStatus } from './mcpStatus'
 import type { InstalledPack } from './packs'
 
 const pack = (name: string, servers: string[]) => ({ name, servers }) as InstalledPack
@@ -46,9 +46,11 @@ describe('packSourcesProblem', () => {
     expect(packSourcesProblem('P', packSources(pack('P', ['a']), []))?.signIn).toBe(true)
   })
 
-  it('mentions the VPN only when nothing at all answers', () => {
-    const problem = packSourcesProblem('P', packSources(pack('P', ['a', 'b']), [check('a', 'offline'), check('b', 'offline')]))
-    expect(problem?.text).toContain('Walmart VPN')
-    expect(packSourcesProblem('P', packSources(pack('P', ['a']), [check('a', 'wrong-address')]))?.text).not.toContain('VPN')
+  it("never names the VPN, whatever is wrong: the app has its own VPN check, and a status only says what it saw", () => {
+    const statuses = Object.keys(STATUS_LABEL) as PackSourceStatus[]
+    const words = [...Object.values(STATUS_LABEL), ...Object.values(STATUS_DETAIL)]
+    for (const word of words) expect(word).not.toMatch(/vpn|eagle/i)
+    const everything = statuses.map((status) => ({ id: status, displayName: status, status }))
+    expect(packSourcesProblem('P', everything)?.text).not.toMatch(/vpn|eagle/i)
   })
 })
