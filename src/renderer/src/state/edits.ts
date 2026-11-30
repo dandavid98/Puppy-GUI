@@ -6,12 +6,16 @@ import type { ThreadItem } from './thread'
 export type Reply = { type: 'assistant'; id: string; text: string }
 type Editable = Extract<ThreadItem, { type: 'user' }> | Reply
 
+/** One of the user's messages. */
+export type Sent = Extract<ThreadItem, { type: 'user' }>
+
 /**
  * How Code Puppy's memory will know this message: its kind, what it says, and how many earlier messages of
- * the kind say the same (so "Shorter" sent twice are told apart).
+ * the kind say the same (so "Shorter" sent twice are told apart). Found by id: after a reload the chat holds
+ * new objects for the same messages.
  */
 export function targetOf(items: ThreadItem[], item: Editable): HistoryTarget {
-  const before = items.slice(0, items.indexOf(item))
+  const before = items.slice(0, Math.max(0, items.findIndex((other) => other.id === item.id)))
   const occurrence = before.filter((other) => other.type === item.type && sameText(other.text, item.text)).length
   return { kind: item.type, text: item.text, occurrence }
 }

@@ -5,6 +5,7 @@ import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
 import { PreviewContext } from './components/previewContext'
 import { PreviewPanel } from './components/PreviewPanel'
 import { AgentsView } from './components/AgentsView'
+import { CanvasPanel } from './components/CanvasPanel'
 import { ContextMeter } from './components/ContextMeter'
 import { McpView } from './components/McpView'
 import { ModelPicker } from './components/ModelPicker'
@@ -13,6 +14,8 @@ import { SettingsView } from './components/SettingsView'
 import { Sidebar } from './components/Sidebar'
 import { ThreadView } from './components/ThreadView'
 import { recentFolders } from './lib/format'
+import { tweakPrompt } from './lib/rewrite'
+import { useCanvas } from './state/canvas'
 import { usePuppy } from './state/usePuppy'
 import { shownModel } from './state/store'
 
@@ -24,6 +27,20 @@ export function App() {
   const summary = state.sessions.find((session) => session.sessionId === state.activeId)
   const firstMessage = thread?.items.find((item) => item.type === 'user')
   const title = summary?.title ?? (firstMessage && 'text' in firstMessage ? firstMessage.text : null)
+  const { canvas, open: openCanvas } = useCanvas(thread ?? undefined, (text) => void actions.send(text), actions.editReply)
+  // Chats only (in a code session, forgetting would not undo what was done to files), and never mid-reply.
+  const edits =
+    thread?.kind === 'chat' && !thread.running && !thread.replaying
+      ? {
+          editReply: (reply: Parameters<typeof actions.editReply>[1], text: string) => actions.editReply(thread, reply, text),
+          resend: (message: Parameters<typeof actions.resend>[1], text: string) => actions.resend(thread, message, text),
+          openCanvas: (reply: Parameters<typeof openCanvas>[0]) => {
+            actions.closePreview()
+            openCanvas(reply)
+          },
+          tweak: (tweak: Parameters<typeof tweakPrompt>[0]) => void actions.send(tweakPrompt(tweak)),
+        }
+      : undefined
 
   // Cmd+N: new conversation. Cmd+,: settings. Esc: close Settings, or stop the running turn.
   useEffect(() => {
@@ -121,6 +138,7 @@ export function App() {
           modelPicker={modelPicker}
           contextMeter={contextMeter}
           commands={state.commands}
+          edits={edits}
           onSend={(text, attachments) => void actions.send(text, attachments)}
           onStop={() => actions.cancel(thread.sessionId)}
           onChooseFolder={() => void actions.chooseFolder()}
@@ -194,13 +212,25 @@ export function App() {
         <Banners status={state.status} notice={state.notice} vpn={state.vpn} onRetry={actions.restartAgent} onCheckVpn={() => void actions.checkVpn()} onDismiss={actions.dismissNotice} />
         {main()}
       </main>
-      {state.preview && thread && (
+      {state.preview && thread ? (
         <PreviewPanel
           target={state.preview}
           revision={state.previewRevision}
           onClose={actions.closePreview}
           onOpenExternal={() => void actions.openInBrowser(state.preview!.location)}
         />
+      ) : (
+        canvas && (
+          <CanvasPanel
+            text={canvas.text}
+            waiting={canvas.waiting}
+            canSave={canvas.canSave}
+            onChange={canvas.setText}
+            onSave={canvas.save}
+            onAsk={canvas.ask}
+            onClose={canvas.close}
+          />
+        )
       )}
     </div>
     </PreviewContext.Provider>

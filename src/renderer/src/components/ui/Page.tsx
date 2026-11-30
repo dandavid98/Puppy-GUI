@@ -45,4 +45,6 @@ export function Section({ title, description, action, children }: { title: strin
 }
 
 export const BUTTON = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-raised disabled:cursor-not-allowed disabled:opacity-60'
+/** The one button that does the thing (Save, Send): same size as BUTTON, in the accent. */
+export const PRIMARY_BUTTON = 'inline-flex items-center gap-1.5 rounded-lg border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
 export const SEARCH_INPUT = 'w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-9 text-sm focus:border-accent/60 focus:outline-none'

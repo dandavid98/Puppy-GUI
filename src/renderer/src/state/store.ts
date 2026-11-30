@@ -68,6 +68,8 @@ export type Action =
   | { type: 'folders'; folders: ChatFolder[] }
   | { type: 'opened'; session: OpenedSession; contextTokens?: number | null; replaying?: boolean }
   | { type: 'replayed'; sessionId: string }
+  /** Its history was just edited: clear it for Code Puppy's replay to draw it again. */
+  | { type: 'reloading'; sessionId: string }
   | { type: 'activate'; sessionId: string | null }
   | { type: 'mode'; mode: WorkspaceKind }
   | { type: 'folder'; folder: string }
@@ -274,6 +276,8 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'replayed':
       return patchThread(state, action.sessionId, () => ({ replaying: false }))
+    case 'reloading':
+      return patchThread(state, action.sessionId, () => ({ items: [], replaying: true }))
     case 'sent':
       return patchThread(withRow(state, action), action.sessionId, (thread) => ({
         items: addUserMessage(thread.items, action.text, action.attachments),

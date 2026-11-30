@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
-import type { Attachment, ChatFolder, FolderPatch, SessionSummary, Settings, WorkspaceKind } from '@shared/api'
+import type { Attachment, ChatFolder, FolderPatch, HistoryEdit, SessionSummary, Settings, WorkspaceKind } from '@shared/api'
 import type { PermissionLevel } from '@shared/permissions'
 import { isLocalUrl, previewTarget, webTarget, type PreviewTarget } from '@shared/preview'
 import { forgetDraft } from './drafts'
+import { targetOf, type Reply, type Sent } from './edits'
 import { loadLists } from './loadLists'
-import { initialState, reducer, type Action } from './store'
+import { initialState, reducer, type Action, type Thread } from './store'
 
 const api = window.puppy
 
@@ -157,6 +158,29 @@ export function usePuppy() {
     [threads],
   )
 
+  /**
+   * Change a chat's past in Code Puppy's memory, then load the chat again: its replay redraws it as it now is.
+   * False (with the reason in the chat) if it could not be done; nothing was changed then.
+   */
+  const rewrite = useCallback(async ({ sessionId, cwd }: Thread, edit: HistoryEdit): Promise<boolean> => {
+    try {
+      await api.editHistory(sessionId, edit)
+    } catch (error) {
+      dispatch({ type: 'finished', sessionId, error: readableError(error) })
+      return false
+    }
+    dispatch({ type: 'reloading', sessionId })
+    try {
+      await api.loadSession(sessionId, cwd)
+      return true
+    } catch (error) {
+      dispatch({ type: 'finished', sessionId, error: readableError(error) })
+      return false
+    } finally {
+      dispatch({ type: 'replayed', sessionId })
+    }
+  }, [])
+
   const actions = useMemo(() => {
     const go = (action: Action) => () => dispatch(action)
     /** Something about pins or folders changed: do it, then show the new arrangement. */
@@ -168,6 +192,12 @@ export function usePuppy() {
     return {
       send,
       open,
+      /** The user reworded one of Code Puppy's replies. */
+      editReply: (thread: Thread, reply: Reply, text: string) => rewrite(thread, { type: 'replaceReply', target: targetOf(thread.items, reply), text }),
+      /** The user changed a message they sent: it and everything after it are forgotten, then it is asked again. */
+      resend: async (thread: Thread, message: Sent, text: string) => {
+        if (await rewrite(thread, { type: 'cutFrom', target: targetOf(thread.items, message) })) await send(text)
+      },
       newConversation: (kind: WorkspaceKind) => dispatch({ type: 'mode', mode: kind }),
       cancel: (sessionId: string) => void api.cancel(sessionId),
       restartAgent: () => void api.restartAgent().catch(() => undefined),
@@ -281,7 +311,7 @@ export function usePuppy() {
       previewConnection: api.previewConnection,
       openConnectionRenewal: api.openConnectionRenewal,
     }
-  }, [send, open, guard, activeId, defaultModel, refreshSessions, loadModels])
+  }, [send, open, rewrite, guard, activeId, defaultModel, refreshSessions, loadModels])
 
   return { state, actions }
 }

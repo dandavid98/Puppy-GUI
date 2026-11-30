@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { Check, Copy, Eye } from 'lucide-react'
 import { asLocalUrl } from '@shared/preview'
 import { usePreviewActions } from './previewContext'
+import { MESSAGE_ACTION } from './ui/chip'
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false)
@@ -14,12 +15,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
     setTimeout(() => setCopied(false), 1500)
   }
   return (
-    <button
-      type="button"
-      onClick={copy}
-      aria-label={copied ? 'Copied' : label}
-      className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted hover:bg-raised hover:text-ink"
-    >
+    <button type="button" onClick={copy} aria-label={copied ? 'Copied' : label} className={MESSAGE_ACTION}>
       {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
       <span>{copied ? 'Copied' : label}</span>
     </button>

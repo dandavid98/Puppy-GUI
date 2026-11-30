@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { AvailableCommand } from '@agentclientprotocol/sdk'
 import type { Attachment, PermissionPrompt } from '@shared/api'
 import { useDraft } from '../state/drafts'
+import { latestReply } from '../state/edits'
 import type { Thread } from '../state/store'
 import { Composer } from './Composer'
-import { Message, Thinking } from './Messages'
+import { Message, Thinking, type MessageEdits } from './Messages'
 import { PermissionCard } from './PermissionCard'
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   modelPicker: ReactNode
   contextMeter: ReactNode
   commands: AvailableCommand[]
+  /** Editing, tweaking and the canvas: only for chats, and not while a reply is coming in. */
+  edits?: Omit<MessageEdits, 'latestReplyId'>
   onSend: (text: string, attachments: Attachment[]) => void
   onStop: () => void
   onChooseFolder: () => void
@@ -24,12 +27,13 @@ interface Props {
 
 const STICK_THRESHOLD = 120
 
-export function ThreadView({ thread, showWork, permissions, permissionPicker, modelPicker, contextMeter, commands, onSend, onStop, onChooseFolder, onAnswer }: Props) {
+export function ThreadView({ thread, showWork, permissions, permissionPicker, modelPicker, contextMeter, commands, edits, onSend, onStop, onChooseFolder, onAnswer }: Props) {
   const [draft, setDraft] = useDraft(thread.sessionId) // unsent text survives switching away and back
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const last = thread.items.at(-1)
   const showThinking = thread.running && last?.type !== 'assistant' && last?.type !== 'thought'
+  const messageEdits = edits && { ...edits, latestReplyId: latestReply(thread.items)?.id }
 
   // A conversation starts at its latest message (this component is remounted per conversation, see App), then
   // follows the stream unless the user has scrolled up to read. A saved history replays faster than scroll events
@@ -58,7 +62,7 @@ export function ThreadView({ thread, showWork, permissions, permissionPicker, mo
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         <div role="log" aria-label="Conversation" className="mx-auto w-full max-w-3xl space-y-5 px-6 pt-4 pb-8">
           {thread.items.map((item) => (
-            <Message key={item.id} item={item} showWork={showWork} />
+            <Message key={item.id} item={item} showWork={showWork} edits={messageEdits} />
           ))}
           {permissions.map((prompt) => (
             <PermissionCard key={prompt.requestId} prompt={prompt} onAnswer={onAnswer} />

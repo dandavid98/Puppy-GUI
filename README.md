@@ -125,3 +125,12 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   `allow-same-origin` (they need their own origin); the app refuses to frame its own origin, and `X-Frame-Options` /
   `frame-ancestors` are stripped for localhost sub-frames only (`withoutFramingBlocks`).
 - Electron treats an executable named `Electron` as a dev copy, so `make-app.sh` renames it to `Puppy`.
+- **Editing a chat's past is real, not cosmetic** (`src/main/history.ts`). Rewording a reply, "Save to chat" in the canvas, and
+  editing a sent message (which forgets it and everything after) rewrite Code Puppy's own saved history
+  (`~/.code_puppy/autosaves/acp/<session>.json`, pydantic-ai messages in a `format: 2` envelope), then `session/load` it again:
+  that builds a fresh agent from the file and replays it, so the model genuinely remembers the edit and it survives restarts. Safe
+  only while the chat is idle (Code Puppy saves when a turn ends; `Workspace.editHistory` refuses mid-turn), and Chat chats only
+  (forgetting would not undo a code session's file changes). Messages are found by kind + text + how many identical ones came
+  before (`targetOf`), compared without whitespace (`@shared/sameText`: replay trims each part and the window runs them together).
+  Anything that does not match exactly, or an unknown envelope format, changes nothing. Canvas requests carry the draft in
+  `<draft>` tags (`lib/rewrite.ts`), which the chat folds away.

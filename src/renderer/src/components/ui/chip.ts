@@ -12,3 +12,6 @@ export const ICON_CHIP = `inline-flex size-[26px] shrink-0 justify-center ${LOOK
 
 /** Icon size inside a chip. */
 export const CHIP_ICON = 13
+
+/** The quiet buttons under a message (copy, edit, open in canvas): text-sized, no border until hovered. */
+export const MESSAGE_ACTION = 'inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted hover:bg-raised hover:text-ink'
