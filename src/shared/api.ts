@@ -5,6 +5,7 @@
  * (src/preload/index.ts), and the renderer consumes it. Channel names live
  * here too, so the three layers can never drift apart.
  */
+import type { McpServerCheck } from './mcpStatus'
 import type { InstalledPack, Pack, PackAccess, PackListing } from './packs'
 import type { PermissionLevel } from './permissions'
 import type { PreviewTarget } from './preview'
@@ -364,6 +365,8 @@ export interface PuppyApi {
   /** The agent new chats use, in Puppy only. Restarts Code Puppy, so a reply in progress stops. */
   setDefaultAgent(name: string): Promise<AgentList>
   getMcpState(): Promise<McpState>
+  /** How each saved server stands right now: signed in, and does its address answer. Takes a few seconds off the network. */
+  checkMcpServers(): Promise<McpServerCheck[]>
   listMcpMarketplace(): Promise<McpListing[]>
   /** Added servers join new chats (and reopened ones). */
   addMcpServer(id: string): Promise<McpState>
@@ -464,6 +467,7 @@ export const Invoke = {
   listAgents: 'agents:list',
   setDefaultAgent: 'agents:set-default',
   getMcpState: 'mcp:state',
+  checkMcpServers: 'mcp:check',
   listMcpMarketplace: 'mcp:marketplace',
   addMcpServer: 'mcp:add',
   removeMcpServer: 'mcp:remove',

@@ -43,6 +43,7 @@ export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, s
     void mcp.checkSignIn().catch(() => undefined) // arrives as a push
     return mcp.state
   })
+  ipcMain.handle(Invoke.checkMcpServers, () => mcp.check())
   ipcMain.handle(Invoke.listMcpMarketplace, () => mcp.marketplace())
   ipcMain.handle(Invoke.addMcpServer, (_event, id) => mcp.add(String(id)))
   ipcMain.handle(Invoke.removeMcpServer, (_event, id) => mcp.remove(String(id)))

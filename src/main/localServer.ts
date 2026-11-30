@@ -14,6 +14,18 @@ export function canConnect(host: string, port: number, timeoutMs = 800): Promise
   })
 }
 
+/** Does something answer at this address? False for anything that is not an address, and for a name that does not resolve (off the VPN). */
+export async function canReachUrl(url: string, timeoutMs = 3_000): Promise<boolean> {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return false
+  }
+  const port = Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80)
+  return canConnect(parsed.hostname.replace(/^\[|\]$/g, ''), port, timeoutMs)
+}
+
 interface WaitOptions {
   timeoutMs?: number
   intervalMs?: number

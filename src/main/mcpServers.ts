@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { McpServer } from '@agentclientprotocol/sdk'
 import { catalogIdOf, catalogServerId, type McpCatalogEntry, type McpListing, type McpSource, type McpState } from '@shared/api'
+import type { McpServerCheck, McpServerStatus } from '@shared/mcpStatus'
 import { readJson, writeJsonAtomic } from './jsonFile'
 import { readToken } from './jwt'
 import type { Catalog, CatalogTemplate } from './mcpCatalog'
@@ -106,6 +107,8 @@ export interface McpSources {
   vault: McpVault
   /** Where a remote server really lives (see redirects.ts). */
   resolveUrl?: (url: string) => Promise<string>
+  /** Does a remote server's address answer? (The network, and so the VPN, in one question.) */
+  reach: (url: string) => Promise<boolean>
 }
 
 export class McpService extends EventEmitter<{ changed: [McpState] }> {
@@ -218,11 +221,34 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
     const enabled = this.servers.filter((server) => server.enabled || include.includes(server.id))
     if (!enabled.length) return []
     const token = enabled.some((server) => server.variables.includes(TOKEN_VARIABLE)) ? await this.freshToken() : null
-    const valuesFor = (server: StoredMcpServer) => ({
+    return toAcpServers(enabled, (server) => this.valuesOf(server, token), packageMirrors())
+  }
+
+  /**
+   * How each saved server stands right now (see McpServerStatus), switched on or not: whether a chat that asked for it would
+   * really get its tools. Reads the saved sign-in (never opens a browser, never spends anything) and asks each address whether it answers.
+   */
+  async check(): Promise<McpServerCheck[]> {
+    const token = this.servers.some((server) => server.variables.includes(TOKEN_VARIABLE)) ? await this.freshToken() : null
+    return Promise.all(this.servers.map(async (server) => ({ id: server.id, displayName: server.displayName, status: await this.statusOf(server, token) })))
+  }
+
+  private async statusOf(server: StoredMcpServer, token: string | null): Promise<McpServerStatus> {
+    // The network comes first: signing in cannot help a server that does not answer.
+    if (server.type !== 'stdio' && !(await this.sources.reach(server.url).catch(() => false))) return 'unreachable'
+    const values = this.valuesOf(server, token)
+    const missing = server.variables.filter((name) => !values[name])
+    if (missing.includes(TOKEN_VARIABLE)) return 'needs-sign-in'
+    if (missing.length) return 'needs-setup'
+    return server.type === 'stdio' ? 'local' : 'reachable'
+  }
+
+  /** What a server is given when a chat starts: its keys from the vault, and the marketplace sign-in. Whatever is missing is simply absent. */
+  private valuesOf(server: StoredMcpServer, token: string | null): Record<string, string> {
+    return {
       ...(server.source === 'catalog' ? this.sources.vault.get(server.id) : {}),
       ...(token ? { [TOKEN_VARIABLE]: token } : {}),
-    })
-    return toAcpServers(enabled, valuesFor, packageMirrors())
+    }
   }
 
   private has(id: string): boolean {

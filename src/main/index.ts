@@ -31,6 +31,7 @@ import { QuotaService } from './quota'
 import { resolveRedirects } from './redirects'
 import { SessionIndex } from './sessionIndex'
 import { SettingsStore } from './settings'
+import { canReachUrl } from './localServer'
 import { loginShellPath } from './shellPath'
 import { updateAvailable } from './updater'
 import { UpdateWatch } from './updateWatch'
@@ -123,6 +124,7 @@ void app.whenReady().then(() => {
     catalog: new CodePuppyCatalog(python, npmRegistry()),
     vault: new McpVault(join(data, 'mcp-secrets.json'), new KeychainCipher(keychainStore(keychainService()))),
     resolveUrl: resolveRedirects,
+    reach: (url) => canReachUrl(url),
   })
 
   const connections = new ConnectionService(join(data, 'connections.json'), {

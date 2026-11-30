@@ -317,6 +317,7 @@ export function usePuppy() {
       addMcpCatalogServer: api.addMcpCatalogServer,
       removeMcpServer: api.removeMcpServer,
       setMcpServerEnabled: api.setMcpServerEnabled,
+      checkMcpServers: api.checkMcpServers,
       signInToMcp: api.signInToMcp,
       listConnections: api.listConnections,
       addConnection: api.addConnection,

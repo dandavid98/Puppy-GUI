@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { McpCatalogEntry } from '@shared/api'
 import type { Catalog, CatalogTemplate } from './mcpCatalog'
 import type { Marketplace, MarketplaceToken, McpServerConfig } from './mcpMarketplace'
-import { completeValues, McpService, toAcpServers, toolPrefixes, type StoredMcpServer } from './mcpServers'
+import { completeValues, McpService, toAcpServers, toolPrefixes, type McpSources, type StoredMcpServer } from './mcpServers'
 import { McpVault, type Cipher } from './mcpVault'
 
 const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJleHAiOjk5OTk5OTk5OTl9.signature-part'
@@ -88,10 +88,10 @@ const cipher: Cipher = {
   decryptString: (sealed) => [...sealed.toString()].reverse().join(''),
 }
 
-function setup({ market = fakeMarket().market, catalog = fakeCatalog().catalog, now = Date.now } = {}) {
+function setup({ market = fakeMarket().market, catalog = fakeCatalog().catalog, now = Date.now, reach = (async () => true) as McpSources['reach'] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'puppy-mcp-'))
   const paths = { servers: join(dir, 'mcp-servers.json'), secrets: join(dir, 'mcp-secrets.json') }
-  const make = () => new McpService(paths.servers, { market, catalog, vault: new McpVault(paths.secrets, cipher) }, now)
+  const make = () => new McpService(paths.servers, { market, catalog, reach, vault: new McpVault(paths.secrets, cipher) }, now)
   return { service: make(), make, paths, onDisk: () => safeRead(paths.servers) + safeRead(paths.secrets) }
 }
 
@@ -168,6 +168,7 @@ describe('McpService: marketplace', () => {
   it('saves the address a server redirects to, since Code Puppy does not follow redirects', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'puppy-mcp-'))
     const service = new McpService(join(dir, 'mcp-servers.json'), {
+      reach: async () => true,
       market: fakeMarket().market,
       catalog: fakeCatalog().catalog,
       vault: new McpVault(join(dir, 's.json'), cipher),
@@ -308,9 +309,63 @@ describe('McpService: catalog', () => {
     const { service, paths, make } = setup()
     await service.addFromCatalog('github', { GITHUB_TOKEN: KEY })
     writeFileSync(paths.secrets, JSON.stringify({ 'catalog:github': { GITHUB_TOKEN: '!!!' } }))
-    const unreadable = new McpService(paths.servers, { market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
+    const unreadable = new McpService(paths.servers, { reach: async () => true, market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
     expect(await unreadable.sessionServers()).toEqual([])
     make().remove('catalog:github')
     expect(readFileSync(paths.secrets, 'utf8')).not.toContain('catalog:github')
+  })
+})
+
+describe('McpService: how each saved server stands (check)', () => {
+  const statuses = async (service: McpService) => Object.fromEntries((await service.check()).map(({ id, status }) => [id, status]))
+
+  it('says reachable when the user is signed in and the address answers, and local for a server that runs on this Mac', async () => {
+    const asked: string[] = []
+    const { service } = setup({ reach: async (url) => (asked.push(url), true) })
+    await service.add('one')
+    await service.addFromCatalog('filesystem', {})
+    expect(await statuses(service)).toEqual({ one: 'reachable', 'catalog:filesystem': 'local' })
+    expect(asked).toEqual(['https://one.walmart.com/mcp']) // nothing to reach for the one on this Mac
+  })
+
+  it('says the sign-in is needed when there is none, or it has run out', async () => {
+    const { service } = setup({ market: fakeMarket({ token: null, expiresAt: null }).market })
+    await service.add('one')
+    expect(await statuses(service)).toEqual({ one: 'needs-sign-in' })
+  })
+
+  it("says it cannot be reached when the address does not answer, signed in or not, and when the probe itself fails", async () => {
+    const down = setup({ reach: async () => false })
+    await down.service.add('one')
+    expect(await statuses(down.service)).toEqual({ one: 'unreachable' })
+
+    const broken = setup({ market: fakeMarket({ token: null, expiresAt: null }).market, reach: async () => Promise.reject(new Error('ENOTFOUND')) })
+    await broken.service.add('one')
+    expect(await statuses(broken.service)).toEqual({ one: 'unreachable' }) // off the network comes first: signing in cannot help that
+  })
+
+  it('says a key is missing when one that was saved can no longer be read', async () => {
+    const { service, make, paths } = setup()
+    await service.addFromCatalog('github', { repo_dir: '/tmp', GITHUB_TOKEN: KEY })
+    writeFileSync(paths.secrets, '{}') // the vault lost it
+    expect(await statuses(make())).toEqual({ 'catalog:github': 'needs-setup' })
+  })
+
+  it("reports every saved server, in the order they were saved, switched on or not, with its name", async () => {
+    const { service } = setup()
+    await service.add('one')
+    await service.ensure(['two']) // a pack's: saved switched off
+    expect(await service.check()).toEqual([
+      { id: 'one', displayName: 'ONE', status: 'reachable' },
+      { id: 'two', displayName: 'TWO', status: 'reachable' },
+    ])
+  })
+
+  it('never opens a browser or asks for a sign-in, only reads the saved one', async () => {
+    const market = fakeMarket()
+    const { service } = setup({ market: market.market })
+    await service.add('one')
+    await service.check()
+    expect(market.calls.signIn).toBe(0)
   })
 })

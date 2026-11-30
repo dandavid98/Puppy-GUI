@@ -10,6 +10,7 @@ import { ContextMeter } from './components/ContextMeter'
 import { McpView } from './components/McpView'
 import { ModelPicker } from './components/ModelPicker'
 import { PacksView } from './components/PacksView'
+import { PackSourcesBanner } from './components/PackSourcesBanner'
 import { PermissionPicker } from './components/PermissionPicker'
 import { SettingsView } from './components/SettingsView'
 import { Sidebar } from './components/Sidebar'
@@ -110,6 +111,8 @@ export function App() {
       return (
         <McpView
           mcp={state.mcp}
+          packs={state.packs}
+          checkServers={actions.checkMcpServers}
           listMarketplace={actions.listMcpMarketplace}
           listCatalog={actions.listMcpCatalog}
           addServer={actions.addMcpServer}
@@ -226,6 +229,14 @@ export function App() {
           folder={thread?.kind === 'code' ? thread.cwd : null}
         />
         <Banners status={state.status} notice={state.notice} vpn={state.vpn} onRetry={actions.restartAgent} onCheckVpn={() => void actions.checkVpn()} onDismiss={actions.dismissNotice} />
+        <PackSourcesBanner
+          pack={thread ? pack : undefined} // a pack chat that has started (its servers are saved when it does); not on the other pages
+          chatId={thread?.sessionId}
+          checkServers={actions.checkMcpServers}
+          signedIn={state.mcp?.signedIn}
+          signIn={actions.signInToMcp}
+          onNewChat={actions.startPackChat}
+        />
         {main()}
       </main>
       {state.preview && thread ? (

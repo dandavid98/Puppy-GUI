@@ -47,6 +47,7 @@ const api: PuppyApi = {
   listAgents: () => ipcRenderer.invoke(Invoke.listAgents),
   setDefaultAgent: (name) => ipcRenderer.invoke(Invoke.setDefaultAgent, name),
   getMcpState: () => ipcRenderer.invoke(Invoke.getMcpState),
+  checkMcpServers: () => ipcRenderer.invoke(Invoke.checkMcpServers),
   listMcpMarketplace: () => ipcRenderer.invoke(Invoke.listMcpMarketplace),
   addMcpServer: (id) => ipcRenderer.invoke(Invoke.addMcpServer, id),
   removeMcpServer: (id) => ipcRenderer.invoke(Invoke.removeMcpServer, id),
