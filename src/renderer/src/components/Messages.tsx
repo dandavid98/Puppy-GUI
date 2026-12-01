@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { ArrowRightLeft, Brain, ChevronRight, CircleX, PanelRight, PawPrint, Pencil } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRightLeft, Brain, ChevronRight, CircleX, PanelRight, PawPrint, Pencil, WifiOff } from 'lucide-react'
+import type { VpnStatus } from '@shared/api'
 import type { Reply, Sent } from '../state/edits'
 import type { ThreadItem } from '../state/thread'
 import { parseCanvasPrompt, type Tweak } from '../lib/rewrite'
@@ -140,8 +141,32 @@ function NoteMessage({ text }: { text: string }) {
   )
 }
 
-/** Shown while a turn runs and nothing is streaming yet. */
-export function Thinking() {
+/** How often the VPN is looked at again while a turn has nothing to show, so a status that went stale is put right. */
+const WAITING_RECHECK_MS = 10_000
+
+/**
+ * Shown while a turn runs and nothing is streaming yet. Off the VPN that is all it would ever show, so it says why
+ * instead, and while it is up it keeps asking whether the VPN is there (a drop in the middle of a session is not otherwise noticed).
+ */
+export function Thinking({ vpn = 'unknown', onCheckVpn }: { vpn?: VpnStatus; onCheckVpn?: () => void }) {
+  const check = useRef(onCheckVpn) // the latest one, without restarting the timer each time the parent renders
+  check.current = onCheckVpn
+  useEffect(() => {
+    check.current?.()
+    const timer = setInterval(() => check.current?.(), WAITING_RECHECK_MS)
+    return () => clearInterval(timer)
+  }, [])
+
+  if (vpn === 'disconnected') {
+    return (
+      <div className="flex items-start gap-2 text-sm" role="status">
+        <WifiOff size={16} aria-hidden className="mt-0.5 shrink-0 text-accent" />
+        <span>
+          <strong className="font-semibold">Not connected to the VPN,</strong> so Code Puppy can't answer. Connect to the Walmart VPN (or Eagle WiFi). If it still doesn't move after that, stop it and send again.
+        </span>
+      </div>
+    )
+  }
   return (
     <div className="flex items-center gap-2 text-sm text-muted" role="status">
       <PawPrint size={16} aria-hidden className="animate-pulse text-accent" />

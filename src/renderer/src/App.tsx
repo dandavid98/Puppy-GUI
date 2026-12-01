@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Banners, TopBar } from './components/TopBar'
 import { Home } from './components/Home'
 import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
@@ -84,6 +84,7 @@ export function App() {
       onOpen={() => void actions.refreshQuota()}
     />
   )
+  const checkVpn = useCallback(() => void actions.checkVpn(), [actions]) // one function for as long as the actions last: a waiting indicator keeps its timer
   const permissionPicker = <PermissionPicker value={thread ? thread.permission : state.newChatPermission} onChange={actions.setPermission} />
   const chatModel = shownModel(state)
   const contextLength = state.modelContexts[chatModel ?? ''] ?? DEFAULT_CONTEXT_LENGTH
@@ -151,6 +152,8 @@ export function App() {
           key={thread.sessionId} // a fresh view per conversation: no scroll position, draft or attachments carried over
           thread={thread}
           showWork={state.settings?.thinkingMode === true}
+          vpn={state.vpn}
+          onCheckVpn={checkVpn}
           permissions={state.permissions.filter((prompt) => prompt.sessionId === thread.sessionId)}
           permissionPicker={permissionPicker}
           modelPicker={modelPicker}
@@ -168,6 +171,8 @@ export function App() {
       <Home
         key={`${state.mode}-${state.draft?.id ?? 0}-${state.newChatPack ?? ''}`} // each mode has its own box (and kept text); a new "Ask for this agent" fills it afresh
         initialDraft={state.draft?.text}
+        vpn={state.vpn}
+        onCheckVpn={checkVpn}
         mode={state.mode}
         name={state.settings?.displayName ?? ''}
         folder={state.folder}
@@ -231,7 +236,7 @@ export function App() {
           title={thread ? title : null}
           folder={thread?.kind === 'code' ? thread.cwd : null}
         />
-        <Banners status={state.status} notice={state.notice} vpn={state.vpn} onRetry={actions.restartAgent} onCheckVpn={() => void actions.checkVpn()} onDismiss={actions.dismissNotice} />
+        <Banners status={state.status} notice={state.notice} vpn={state.vpn} onRetry={actions.restartAgent} onCheckVpn={checkVpn} onDismiss={actions.dismissNotice} />
         <PackSourcesBanner
           pack={thread ? pack : undefined} // a pack chat that has started (its servers are saved when it does); not on the other pages
           chatId={thread?.sessionId}

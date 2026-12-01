@@ -51,4 +51,30 @@ describe('VpnWatch', () => {
     await expect.poll(() => watch!.status, { timeout: 2_000 }).toBe('connected')
     expect(statuses).toEqual(['disconnected', 'connected'])
   })
+
+  it('keeps an eye on it while connected too, and notices when it drops', async () => {
+    let up = true
+    watch = new VpnWatch(async () => up, 5, 5)
+    const statuses = heard(watch)
+    await watch.check()
+    up = false // the VPN client quits, or the Wi-Fi changes: nothing wakes the app to say so
+    await expect.poll(() => watch!.status, { timeout: 2_000 }).toBe('disconnected')
+    expect(statuses).toEqual(['connected', 'disconnected'])
+  })
+
+  it('looks less often while connected than while offline, and stops when told to', async () => {
+    let probes = 0
+    watch = new VpnWatch(async () => ++probes > 0, 5, 60_000) // connected: the long wait
+    await watch.check()
+    await new Promise((done) => setTimeout(done, 60))
+    expect(probes).toBe(1)
+    watch.stop()
+    let after = 0
+    watch = new VpnWatch(async () => ++after < 0, 5, 5)
+    await watch.check()
+    watch.stop()
+    const seen = after
+    await new Promise((done) => setTimeout(done, 40))
+    expect(after).toBe(seen)
+  })
 })

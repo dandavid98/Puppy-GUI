@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { AvailableCommand } from '@agentclientprotocol/sdk'
-import type { Attachment, PermissionPrompt } from '@shared/api'
+import type { Attachment, PermissionPrompt, VpnStatus } from '@shared/api'
 import { useDraft } from '../state/drafts'
 import { latestReply } from '../state/edits'
 import type { Thread } from '../state/store'
@@ -12,6 +12,8 @@ interface Props {
   thread: Thread
   /** Thinking mode: show Code Puppy's work opened up, as the terminal does. */
   showWork: boolean
+  vpn: VpnStatus
+  onCheckVpn: () => void
   permissions: PermissionPrompt[]
   permissionPicker: ReactNode
   modelPicker: ReactNode
@@ -27,7 +29,7 @@ interface Props {
 
 const STICK_THRESHOLD = 120
 
-export function ThreadView({ thread, showWork, permissions, permissionPicker, modelPicker, contextMeter, commands, edits, onSend, onStop, onChooseFolder, onAnswer }: Props) {
+export function ThreadView({ thread, showWork, vpn, onCheckVpn, permissions, permissionPicker, modelPicker, contextMeter, commands, edits, onSend, onStop, onChooseFolder, onAnswer }: Props) {
   const [draft, setDraft] = useDraft(thread.sessionId) // unsent text survives switching away and back
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
@@ -67,7 +69,7 @@ export function ThreadView({ thread, showWork, permissions, permissionPicker, mo
           {permissions.map((prompt) => (
             <PermissionCard key={prompt.requestId} prompt={prompt} onAnswer={onAnswer} />
           ))}
-          {showThinking && permissions.length === 0 && <Thinking />}
+          {showThinking && permissions.length === 0 && <Thinking vpn={vpn} onCheckVpn={onCheckVpn} />}
         </div>
       </div>
       <div className="mx-auto w-full max-w-4xl px-6 pb-5">
