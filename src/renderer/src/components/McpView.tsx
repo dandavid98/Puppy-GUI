@@ -76,7 +76,7 @@ export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog
         action={
           <button type="button" onClick={refresh} disabled={checkingServers} className={BUTTON}>
             <RefreshCw size={14} aria-hidden className={checkingServers ? 'animate-spin' : ''} />
-            Check again
+            Check servers again
           </button>
         }
       >

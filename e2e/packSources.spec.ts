@@ -48,7 +48,7 @@ test('the pack chat says so when it cannot use some of its servers, and says not
     await expect(banner()).toContainText(`Seller Insights can't use ${out.length === rows.length ? `any of its ${rows.length}` : `${out.length} of its ${rows.length}`} data sources`)
     for (const row of out) await expect(banner()).toContainText(row.name)
     if (out.some((row) => row.standing === 'Sign in needed')) await expect(banner().getByRole('button', { name: 'Sign in' })).toBeVisible()
-    await expect(banner().getByRole('button', { name: 'Check again' })).toBeVisible()
+    await expect(banner().getByRole('button', { name: 'Check servers again' })).toBeVisible()
   } else {
     await expect(page().getByRole('log', { name: 'Conversation' })).toBeVisible()
     await expect(page().getByRole('status').filter({ hasText: 'can be reached now' })).toHaveCount(0) // it began with everything, so nothing to start over for

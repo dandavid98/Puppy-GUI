@@ -74,7 +74,7 @@ export function PackSourcesBanner({ pack, chatId, checkServers, signedIn, signIn
           )}
           <button type="button" onClick={refresh} disabled={checking} className={BUTTON}>
             <RefreshCw size={14} aria-hidden className={checking ? 'animate-spin' : ''} />
-            Check again
+            Check servers again
           </button>
         </div>
       </div>
