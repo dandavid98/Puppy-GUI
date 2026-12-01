@@ -184,10 +184,16 @@ Name scripts for what they do (build_deck.py). Never name one after a Python mod
 
 ### PowerPoint (python-pptx), Walmart_Default template
 - Start from the user's template, ~/Desktop/Walmart_Default.pptx. If it is not there, ask where it is; never fall back to a blank deck silently.
-- The template is 16:9 (13.33 x 7.5 in). Only the cover layout, "3_Title Slide", has the Walmart logo (and the Everyday Sans Light font). Every other layout (Title and Content, Two Content, Section Header, Title Only, Comparison, Blank and more) is a plain Office layout with no logo. The cover layout also has a small stray magenta mark top right: it is in the template, so mention it once, and do not delete it unasked.
+- The template is 16:9 (13.33 x 7.5 in). Only the cover layout, "3_Title Slide", has the Walmart logo (bottom left) and the Walmart spark emblem (top right), and it uses the Everyday Sans Light font. Every other layout (Title and Content, Two Content, Section Header, Title Only, Comparison, Blank and more) is a plain Office layout with neither. Leave the cover's emblem exactly as the template has it.
 - The file ships with one leftover sample slide from an old deck. Remove it before adding yours:
   ids = prs.slides._sldIdLst
   for sld in list(ids): prs.part.drop_rel(sld.rId); ids.remove(sld)
+- Put the Walmart logo on every slide except the cover (the cover layout already has it), at the cover's own spot, using the template's own picture:
+  from pptx.enum.shapes import MSO_SHAPE_TYPE
+  cover = next(l for l in prs.slide_layouts if l.name == "3_Title Slide")
+  logo = next(s for s in cover.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE)
+  slide.shapes.add_picture(io.BytesIO(logo.image.blob), logo.left, logo.top, logo.width, logo.height)
+  It sits in the strip under every layout's text area, which ends above 6.75 in: keep your own charts, tables and shapes above 6.75 in too. Slides the user adds later in PowerPoint will not have it; say so.
 - Choose layouts by name, never by number: next(l for l in prs.slide_layouts if l.name == "Title and Content"). Fill the layout's placeholders instead of drawing text boxes. The cover takes a title only.
 - Colour: the template's theme colours are Office defaults (teal, orange), which clash with the logo. Set colours explicitly: the logo's blue #0052E7 for chart series, table header fills and accents, greys (#595959) for the rest.
 - One message per slide. The headline states the takeaway ("Returns fell to 4.1%"). At most about 5 bullets of about 12 words, body text 18pt or larger. Longer text goes in speaker notes: slide.notes_slide.notes_text_frame.text.

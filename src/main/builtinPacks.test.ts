@@ -33,6 +33,13 @@ describe('Office Pro', () => {
     expect(office!.instructions).toMatch(/add no timing .*cause .*or trend you were not given.*tenseless noun phrase/)
   })
 
+  it('puts the template logo on every slide but the cover, and leaves the cover emblem alone', () => {
+    expect(office!.instructions).toMatch(/Put the Walmart logo on every slide except the cover/)
+    expect(office!.instructions).toContain('add_picture(io.BytesIO(logo.image.blob), logo.left, logo.top, logo.width, logo.height)')
+    expect(office!.instructions).toContain("Leave the cover's emblem exactly as the template has it")
+    expect(office!.instructions).not.toMatch(/stray|magenta/i) // it is the Walmart spark, not a flaw
+  })
+
   it('keeps scripts out of the places people look', () => {
     expect(office!.instructions).toMatch(/scripts and previews in \/tmp\/office-pro\/ \(mkdir -p it\), never in the user's home folder/)
   })

@@ -36,7 +36,9 @@ def facts(path):
                 title = c.chart_title.text_frame.text if c.has_title else ''
                 axis = c.value_axis.axis_title.text_frame.text if c.value_axis.has_title else ''
                 charts.append({'title': title, 'axis': axis, 'values': [list(p.values) for p in c.plots[0].series]})
-        slides.append({'layout': s.slide_layout.name, 'texts': texts, 'charts': charts})
+        pictures = [[round(sh.left / 914400, 2), round(sh.top / 914400, 2)] for sh in s.shapes if sh.shape_type == 13]
+        lowest = max([round((sh.top + sh.height) / 914400, 2) for sh in s.shapes if not sh.is_placeholder and sh.shape_type != 13] or [0])
+        slides.append({'layout': s.slide_layout.name, 'texts': texts, 'charts': charts, 'pictures': pictures, 'lowest': lowest})
     return slides
 print(json.dumps({'deck': facts(sys.argv[1]), 'template': facts(sys.argv[2])}))
 `
@@ -44,7 +46,7 @@ const readDeck = (file: string) =>
   JSON.parse(
     execFileSync('uv', ['run', '--quiet', '--with', 'python-pptx', '--index-url', 'https://pypi.ci.artifacts.walmart.com/artifactory/api/pypi/external-pypi/simple', '--allow-insecure-host', 'pypi.ci.artifacts.walmart.com', 'python', '-c', FACTS, file, TEMPLATE], { encoding: 'utf8' }),
   ) as { deck: Deck; template: Deck }
-type Deck = { layout: string; texts: string[]; charts: { title: string; axis: string; values: number[][] }[] }[]
+type Deck = { layout: string; texts: string[]; charts: { title: string; axis: string; values: number[][] }[]; pictures: number[][]; lowest: number }[]
 
 test.skip(!existsSync(TEMPLATE), 'needs the Walmart_Default template on the Desktop')
 
@@ -94,6 +96,14 @@ test('Office Pro builds the deck from the real template: its cover, nothing left
   const leftover = template.flatMap((slide) => slide.texts).map((text) => text.trim()).filter(Boolean)
   const everyText = deck.flatMap((slide) => slide.texts).join('\n')
   for (const old of leftover) expect(everyText, `the template's own sample text "${old.slice(0, 30)}" must not come along`).not.toContain(old)
+
+  expect(deck[0].pictures, 'the cover has its logo from the layout already: no second one').toEqual([])
+  for (const slide of deck.slice(1)) {
+    expect(slide.pictures, `the Walmart logo, once, on "${slide.layout}"`).toHaveLength(1)
+    expect(slide.pictures[0][0], 'where the cover has it: 0.37 in from the left').toBeCloseTo(0.37, 1)
+    expect(slide.pictures[0][1], 'and 6.86 in down').toBeCloseTo(6.86, 1)
+    expect(slide.lowest, 'nothing of its own reaches the logo').toBeLessThanOrEqual(6.8)
+  }
 
   const charts = deck.flatMap((slide) => slide.charts)
   expect(charts, 'a native, editable chart').toHaveLength(1)
