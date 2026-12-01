@@ -24,6 +24,17 @@ describe('cleanTitle', () => {
     expect(cleanTitle(reply)).toBe(expected)
   })
 
+  it.each([
+    ["a spent quota", "\u26a0\ufe0f The agent run failed: status_code: 402, model_name: claude-opus-5-5, body: {'error': {'message': 'Large-model token quota exceeded'}}"],
+    ['an overload, after blank lines', '\n\n\u26a0\ufe0f The agent run failed: status_code: 529, overloaded'],
+  ])('is not fooled by the notice of a failed turn: %s', (_what, reply) => {
+    expect(cleanTitle(reply)).toBeNull()
+  })
+
+  it("still accepts the model's own words about failures, which are not a notice", () => {
+    expect(cleanTitle('The agent run failed question')).toBe('The agent run failed question')
+  })
+
   it('returns null for an empty reply', () => {
     expect(cleanTitle('  \n "" ')).toBeNull()
   })

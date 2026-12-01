@@ -428,7 +428,9 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
         }
         this.agents.on('sessionUpdate', collect)
         try {
-          await this.runPrompt(scratchId, [{ type: 'text', text: titlePrompt(firstMessage) }])
+          const { response } = await this.runPrompt(scratchId, [{ type: 'text', text: titlePrompt(firstMessage) }])
+          // A turn that ran into the usage limit (or any failure) streams its error as if it were the answer: not a title.
+          if (response.stopReason !== 'end_turn') return ''
         } finally {
           this.agents.off('sessionUpdate', collect)
         }

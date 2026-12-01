@@ -1,4 +1,5 @@
 /** Conversation titles: the instant fallback and the model-written one. Pure, so testable. */
+import { RUN_FAILED } from './usageLimit'
 
 const MAX_TITLE = 60
 const MAX_CONTEXT = 1200
@@ -28,8 +29,12 @@ export function titlePrompt(firstMessage: string): string {
   ].join('\n')
 }
 
-/** Models love to add "Title:", quotes and full stops. Strip all of it. */
+/**
+ * Models love to add "Title:", quotes and full stops. Strip all of it. A reply that is Code Puppy's notice of a
+ * failed turn (a spent quota, an overload, a dropped connection) is no title at all: null, so the first-message one stays.
+ */
 export function cleanTitle(reply: string): string | null {
+  if (reply.trim().startsWith(RUN_FAILED)) return null
   const firstLine = reply.trim().split('\n').find((line) => line.trim()) ?? ''
   const title = firstLine
     .replace(/^\s*(\*\*)?title(\*\*)?\s*:\s*/i, '')
