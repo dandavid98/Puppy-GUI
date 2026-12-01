@@ -63,7 +63,15 @@ test('choosing a model on the home screen is for the chat about to start only', 
   await expect(picker()).toHaveAccessibleName(`Model: ${defaultName}`)
 })
 
-test("putting a chat on a model that is neither of the two turns automatic switching off there, and says so", async () => {
+test("a chat put on a model outside your two: covered while keeping going is on, and told so when it is off", async () => {
+  const keepGoing = () => page().getByRole('switch', { name: 'Keep going when a model runs out' })
+  const notes = (text: string) => page().getByRole('log', { name: 'Conversation' }).getByRole('status').filter({ hasText: text })
+  const chooseModel = async (name: string) => {
+    await picker().click()
+    await page().getByRole('listbox', { name: 'Model' }).getByRole('option').filter({ has: page().getByText(name, { exact: true }) }).first().click()
+    await expect(picker()).toHaveAccessibleName(`Model: ${name}`)
+  }
+
   await page().getByRole('button', { name: 'Settings', exact: true }).click()
   await page().getByRole('switch', { name: 'Choose my own models' }).click()
   await expect(page().getByRole('button', { name: /^Main model:/ })).toHaveAccessibleName(`Main model: ${defaultName}`) // the default is the main model
@@ -71,19 +79,31 @@ test("putting a chat on a model that is neither of the two turns automatic switc
   const secondary = page().getByRole('listbox', { name: 'Secondary model' }).getByRole('option').first()
   const secondaryName = (await secondary.innerText()).split('\n')[0]
   await secondary.click()
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'true') // on by itself
 
   await page().getByRole('button', { name: 'Close settings' }).click()
   await page().getByRole('button', { name: 'New chat' }).click()
   await sendAndWait(page(), 'Say only the word four.', { keepModel: true })
-  const log = page().getByRole('log', { name: 'Conversation' })
+
+  // Keeping going is on: a chat on some third model is covered too, so there is nothing to tell.
   const third = await chooseOther(defaultName, secondaryName)
-  await expect(log.getByRole('status').filter({ hasText: 'Automatic model switching is off in this chat' })).toContainText(`while it uses ${third}`)
-  await shot(page(), 'model-switching-off-note')
+  await expect(notes('Automatic model switching')).toHaveCount(0)
+  await chooseModel(defaultName)
 
-  await picker().click()
-  await page().getByRole('listbox', { name: 'Model' }).getByRole('option').filter({ has: page().getByText(defaultName, { exact: true }) }).first().click()
-  await expect(log.getByRole('status').filter({ hasText: 'Automatic model switching is back on in this chat' })).toBeVisible()
-
+  // Off: only the pair switches, so a third model has it off in this chat, and the chat says so.
   await page().getByRole('button', { name: 'Settings', exact: true }).click()
-  await page().getByRole('switch', { name: 'Choose my own models' }).click() // leave it off, as the user found it
+  await keepGoing().click()
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'false')
+  await page().getByRole('button', { name: 'Close settings' }).click()
+  await chooseModel(third)
+  await expect(notes('Automatic model switching is off in this chat')).toContainText(`while it uses ${third}`)
+  await shot(page(), 'model-switching-off-note')
+  await chooseModel(defaultName)
+  await expect(notes('Automatic model switching is back on in this chat')).toBeVisible()
+
+  // Leave the settings as the user found them.
+  await page().getByRole('button', { name: 'Settings', exact: true }).click()
+  await keepGoing().click()
+  await expect(keepGoing()).toHaveAttribute('aria-checked', 'true')
+  await page().getByRole('switch', { name: 'Choose my own models' }).click()
 })

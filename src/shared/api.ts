@@ -44,8 +44,9 @@ export interface Settings {
  * quota, chosen from what each model costs (see @shared/fallbackChoice), and on to another if that one
  * is out too. Nothing to set up.
  *
- * `enabled` with a `main` and a different `secondary` is the user's own say instead: from the main
- * model to the secondary one, and nowhere else. Both are model names from Code Puppy's list.
+ * `enabled` with a `main` and a different `secondary` is the user's own say first: from the main
+ * model to the secondary one. When the secondary is out too (or the chat is on some other model), `automatic`
+ * decides: on, carry on as above; off, stop at the pair and nowhere else. Both are model names from Code Puppy's list.
  */
 export interface ModelFallbackSettings {
   automatic: boolean

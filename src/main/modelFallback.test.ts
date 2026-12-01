@@ -142,12 +142,59 @@ describe('ModelFallback, with nothing set up', () => {
     expect(forwarded).toEqual([notice])
   })
 
-  it("leaves the user's own pair in charge when they chose one", () => {
-    const own = { ...ON, automatic: true } // the pair is chosen: only main -> secondary, as they asked
+  it("leaves the user's own pair strictly in charge when keeping going is off", () => {
+    const own = { ...ON, automatic: false } // only main -> secondary, as they asked
     expect(make(own, ON.main).fallback.take('s1')).toBeNull()
     const outside = make(own, 'big')
     const notice = blocked()
     outside.fallback.route(notice)
     expect(outside.forwarded).toEqual([notice]) // a chat they put on some other model is on its own
+  })
+})
+
+describe('ModelFallback, with the user\'s own pair and the automatic net under it', () => {
+  const MAIN = 'claude-opus-5-5'
+  const SECOND = 'claude-sonnet-5-5'
+  const BOTH: ModelFallbackSettings = { automatic: true, enabled: true, main: MAIN, secondary: SECOND }
+  const costs = { names: [MAIN, SECOND, 'mid', 'free'], burnRates: { [MAIN]: 1, [SECOND]: 0.7, mid: 0.5, free: 0 } }
+  const make = (settings: ModelFallbackSettings, model: string) => {
+    const forwarded: SessionNotification[] = []
+    return { fallback: new ModelFallback(() => settings, () => model, (n) => forwarded.push(n), () => costs), forwarded }
+  }
+
+  it('goes to the secondary first, as chosen', () => {
+    const { fallback } = make(BOTH, MAIN)
+    fallback.route(blocked())
+    expect(fallback.take('s1')?.plan).toEqual({ from: MAIN, to: SECOND })
+  })
+
+  it('carries on past the secondary when that is out too, rather than stopping', () => {
+    const { fallback, forwarded } = make(BOTH, SECOND)
+    fallback.route(blocked())
+    expect(forwarded).toEqual([])
+    expect(fallback.take('s1', [MAIN])?.plan).toEqual({ from: SECOND, to: 'mid' })
+  })
+
+  it('does not send a chat to a secondary it already knows is out', () => {
+    const { fallback } = make(BOTH, MAIN)
+    fallback.route(blocked()) // main out
+    fallback.take('s1')
+    const spentSecondary = make(BOTH, SECOND)
+    spentSecondary.fallback.route(blocked()) // secondary out too
+    spentSecondary.fallback.take('s1', [MAIN])
+    expect(spentSecondary.fallback.preempt('s1')?.to).toBe('mid')
+  })
+
+  it('also covers a chat the user put on some other model', () => {
+    const { fallback } = make(BOTH, 'mid')
+    fallback.route(blocked())
+    expect(fallback.take('s1')?.plan.from).toBe('mid')
+  })
+
+  it('is strictly the pair when automatic is off', () => {
+    const strict = make({ ...BOTH, automatic: false }, SECOND)
+    const notice = blocked()
+    strict.fallback.route(notice)
+    expect(strict.forwarded).toEqual([notice])
   })
 })

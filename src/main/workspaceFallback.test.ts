@@ -304,4 +304,31 @@ describe('a turn that runs into a usage limit, with nothing set up', () => {
     expect(env.runsOn(second)).toBe(SONNET)
     expect(env.switches.map((change) => change.sessionId)).toEqual([first, second]) // and it says so, as it did the first time
   })
+
+  it("keeps going past the user's own secondary when that has run out too: Opus, then Sonnet, then whatever still answers", async () => {
+    const pair: ModelFallbackSettings = { automatic: true, enabled: true, main: OPUS, secondary: SONNET }
+    const env = setup({
+      settings: pair,
+      costs,
+      turns: [{ usesTool: true, says: OPUS_SPENT, stopReason: 'refusal' }, { says: SONNET_SPENT, stopReason: 'refusal' }, { says: 'Finished.', stopReason: 'end_turn' }],
+    })
+    const sessionId = await startChat(env)
+
+    const result = await env.workspace.prompt(sessionId, 'Rename the helper everywhere.')
+
+    expect(result.stopReason).toBe('end_turn')
+    expect(env.switches).toEqual([{ sessionId, from: OPUS, to: SONNET }, { sessionId, from: SONNET, to: HAIKU }]) // the pair first, then on
+    expect(heard(env)).toEqual(['Finished.']) // no error ever reached the window
+    expect(env.runsOn(sessionId)).toBe(HAIKU)
+    expect(env.text(2)).toBe(RETRY_NOTE)
+  })
+
+  it('stops at the pair when keeping going is off, as the user asked', async () => {
+    const strict: ModelFallbackSettings = { automatic: false, enabled: true, main: OPUS, secondary: SONNET }
+    const env = setup({ settings: strict, costs, turns: [{ says: OPUS_SPENT, stopReason: 'refusal' }, { says: SONNET_SPENT, stopReason: 'refusal' }] })
+    const sessionId = await startChat(env)
+    expect((await env.workspace.prompt(sessionId, 'Hello')).stopReason).toBe('refusal')
+    expect(env.switches).toEqual([{ sessionId, from: OPUS, to: SONNET }])
+    expect(heard(env)).toHaveLength(1) // the secondary's error: nothing further was tried
+  })
 })

@@ -35,9 +35,10 @@ const MAX_SPENT_MINUTES = 6 * 60
  * a plan (and switches model) or gives the notice back, so the user always hears about a failure that
  * was not handled.
  *
- * Which model: the user's own pair when they chose one (from the main model to the secondary, and
- * nowhere else); otherwise, unless they turned it off, the best model that still has quota (see
- * replacementFor), for whatever model the chat is on.
+ * Which model: the user's own pair first when they chose one (from the main model to the secondary); then,
+ * for what the pair cannot cover (the secondary is out too, or the chat is on some other model) and unless they
+ * turned "keep going" off, the best model that still has quota (see replacementFor), for whatever model the chat is on.
+ * With "keep going" off the pair is all there is.
  *
  * Which models are out is learned from the notices (the server does not say in advance), and remembered
  * until they should be back, so the next message in a chat, and the next chat, do not run into the same
@@ -118,10 +119,13 @@ export class ModelFallback {
     const from = this.modelOf(sessionId)
     if (!from) return null
     const settings = this.settings()
+    const spent = this.spentNow()
+    // The user's own pair is the first choice: from the main model to the secondary, unless that is known to be out too.
     const own = fallbackPair(settings)
-    if (own) return from === own.main && !tried.includes(own.secondary) ? { from, to: own.secondary } : null
+    if (own && from === own.main && !tried.includes(own.secondary) && !(settings.automatic && spent.has(own.secondary))) return { from, to: own.secondary }
+    // What the pair cannot cover (the secondary is out as well, or the chat is on some other model): carry on automatically, unless turned off.
     if (!settings.automatic) return null
-    const to = replacementFor(from, limit, tried, this.costs(), [...this.spentNow().keys()])
+    const to = replacementFor(from, limit, tried, this.costs(), [...spent.keys()])
     return to ? { from, to } : null
   }
 }

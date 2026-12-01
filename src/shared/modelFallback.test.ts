@@ -38,3 +38,12 @@ describe('switchingChange', () => {
     expect(switchingChange({ ...ON, secondary: null }, ON.main, SOL)).toBeNull()
   })
 })
+
+describe('switchingChange, with automatic switching on', () => {
+  const SOL = 'gpt-5.6-sol'
+  it('says nothing: switching goes on in every chat, so there is nothing to tell', () => {
+    const both = { ...ON, automatic: true }
+    expect(switchingChange(both, ON.main, SOL)).toBeNull()
+    expect(switchingChange(both, SOL, ON.main)).toBeNull()
+  })
+})

@@ -58,7 +58,7 @@ export function FallbackSettings({ fallback, model, onChange }: Props) {
       />
       <Switch
         label="Choose my own models"
-        description="Instead of letting Puppy pick, carry on from your main model to your second one, and nowhere else."
+        description="Instead of letting Puppy pick, carry on from your main model to your second one first. If that one is out too, what happens next follows the switch above: on, Puppy carries on with any model that still has usage; off, it stops there."
         checked={fallback.enabled}
         onChange={(enabled) => onChange({ ...fallback, enabled })}
       />

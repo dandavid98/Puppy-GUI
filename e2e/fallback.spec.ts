@@ -121,3 +121,24 @@ test('keeping going can be turned off, and stays off after a reload', async () =
   await expect(keepGoing()).toHaveAttribute('aria-checked', 'true')
   await shot(page(), 'fallback-settings-automatic')
 })
+
+// The user's own set-up, as it is saved on their machine: Opus as the main model and Sonnet as the second. Whichever of them still has usage,
+// the chat has to answer: the second model, or, when that is spent too, the next one that works. The raw error must never reach the chat.
+test("with a main and a second model chosen, the chat still carries on whatever happens to them", async () => {
+  const [main, secondary] = ['claude-opus-5-5', 'claude-sonnet-5-5']
+  const offered = await page().evaluate(async () => {
+    const list = (await window.puppy.getConfigOptions()).find((option) => option.id === 'model')
+    return list && 'options' in list ? (list.options as { value: string }[]).map((option) => option.value) : []
+  })
+  test.skip(!offered.includes(main) || !offered.includes(secondary), 'this account does not offer both models')
+  await page().evaluate(({ main, secondary }) => window.puppy.updateSettings({ modelFallback: { automatic: true, enabled: true, main, secondary } }), { main, secondary })
+
+  await leaveSettings()
+  await page().getByRole('button', { name: 'New chat' }).click()
+  await sendAndWait(page(), 'Reply with just a short greeting.', { keepModel: true })
+  const log = page().getByRole('log', { name: 'Conversation' })
+  await expect(log.getByText(/agent run failed/i)).toHaveCount(0)
+  await expect(log.locator('.prose').last()).not.toHaveText('')
+  await shot(page(), 'fallback-pair-carried-on')
+  await page().evaluate(() => window.puppy.updateSettings({ modelFallback: { enabled: false } })) // as the user found it
+})
