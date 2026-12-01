@@ -2,12 +2,16 @@ import { useState } from 'react'
 import { Ellipsis, FolderInput, FolderMinus, FolderPlus, PencilLine, Pin, PinOff, Trash } from 'lucide-react'
 import type { ChatFolder, SessionSummary } from '@shared/api'
 import { folderName } from '../lib/format'
+import type { ChatMark } from '../state/chatMarks'
+import { ChatMarker, MARK_SPOKEN } from './ChatMarker'
 import { InlineEdit } from './ui/InlineEdit'
 import { Menu, type MenuItem } from './ui/Menu'
 
 interface Props {
   session: SessionSummary
   active: boolean
+  /** Working on a reply, or finished one nobody saw. */
+  mark?: ChatMark
   /** The folders this conversation could be filed in: its own tab's. */
   folders: ChatFolder[]
   onOpen: () => void
@@ -19,7 +23,7 @@ interface Props {
 }
 
 /** One conversation in the sidebar: click to open, "..." to pin, rename, file in a folder or delete. */
-export function SessionRow({ session, active, folders, onOpen, onRename, onPin, onMove, onNewFolder, onDelete }: Props) {
+export function SessionRow({ session, active, mark, folders, onOpen, onRename, onPin, onMove, onNewFolder, onDelete }: Props) {
   const [editing, setEditing] = useState(false)
   const title = session.title ?? 'Untitled'
 
@@ -58,6 +62,14 @@ export function SessionRow({ session, active, folders, onOpen, onRename, onPin, 
             </>
           )}
           <span className="truncate">{title}</span>
+          {mark && (
+            <>
+              <span className="sr-only"> ({MARK_SPOKEN[mark]})</span>
+              <span className="ml-auto flex">
+                <ChatMarker mark={mark} />
+              </span>
+            </>
+          )}
         </span>
         {session.kind === 'code' && <span className="block truncate text-xs text-muted">{folderName(session.cwd)}</span>}
       </button>

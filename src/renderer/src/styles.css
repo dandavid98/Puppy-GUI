@@ -139,3 +139,20 @@
     }
   }
 }
+
+/* The three dots beside a chat that is working: each rises a little in turn (see ChatMarker, which holds still for reduced motion). */
+@theme {
+  --animate-dot-float: dot-float 1.2s ease-in-out infinite;
+  @keyframes dot-float {
+    0%,
+    60%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.4;
+    }
+    30% {
+      transform: translateY(-3px);
+      opacity: 1;
+    }
+  }
+}

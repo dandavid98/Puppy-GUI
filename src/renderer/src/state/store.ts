@@ -63,6 +63,10 @@ export interface AppState {
   vpn: VpnStatus
   /** A newer Puppy is waiting (checked in the background). */
   updateAvailable: boolean
+  /** Chats whose reply finished while nobody was looking: the sidebar marks them until they are opened. */
+  unread: string[]
+  /** The window is in use (a reply finishing in the chat on screen is only seen if so). */
+  focused: boolean
   /** Errors with no thread to live in (e.g. a session that failed to start). */
   notice: string | null
 }
@@ -94,6 +98,7 @@ export type Action =
   | { type: 'quota'; quota: QuotaSnapshot | null }
   | { type: 'vpn'; status: VpnStatus }
   | { type: 'updateAvailable'; available: boolean }
+  | { type: 'focus'; focused: boolean }
   | { type: 'modelContexts'; contexts: Record<string, number> }
   | { type: 'modelError'; failed: boolean }
   | { type: 'view'; view: AppState['view'] }
@@ -134,6 +139,8 @@ export const initialState: AppState = {
   mcp: null,
   vpn: 'unknown',
   updateAvailable: false,
+  unread: [],
+  focused: true,
   notice: null,
 }
 
@@ -225,7 +232,22 @@ function withRow(state: AppState, action: Extract<Action, { type: 'sent' }>): Ap
   return { ...state, sessions: [row, ...state.sessions] }
 }
 
-export function reducer(state: AppState, action: Action): AppState {
+/** Is this chat on screen, in a window someone is using? Then a reply finishing in it is seen as it finishes. */
+const watching = (state: AppState, sessionId: string): boolean => state.focused && state.view === 'conversation' && state.activeId === sessionId
+
+const markUnseen = (state: AppState, sessionId: string): AppState =>
+  watching(state, sessionId) || state.unread.includes(sessionId) ? state : { ...state, unread: [...state.unread, sessionId] }
+
+/** Whatever is on screen in a window in use is being seen: no mark on it. */
+function clearSeen(state: AppState): AppState {
+  return state.activeId && watching(state, state.activeId) && state.unread.includes(state.activeId)
+    ? { ...state, unread: state.unread.filter((id) => id !== state.activeId) }
+    : state
+}
+
+export const reducer = (state: AppState, action: Action): AppState => clearSeen(reduce(state, action))
+
+function reduce(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'status':
       return { ...state, status: action.status }
@@ -302,8 +324,11 @@ export function reducer(state: AppState, action: Action): AppState {
       }))
       const thread = next.threads[action.sessionId]
       // The reply is complete now, so a server it mentions is worth showing.
-      return !action.error && mayAutoPreview(next, thread) ? applyAutoPreview(next, action.sessionId, previewForReply(thread.items)) : next
+      const shown = !action.error && mayAutoPreview(next, thread) ? applyAutoPreview(next, action.sessionId, previewForReply(thread.items)) : next
+      return markUnseen(shown, action.sessionId)
     }
+    case 'focus':
+      return { ...state, focused: action.focused }
     case 'config':
       return { ...state, model: modelOption(action.configOptions) ?? state.model }
     case 'modelSwitched': {
@@ -353,6 +378,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         threads,
+        unread: state.unread.filter((id) => id !== action.sessionId),
         sessions: state.sessions.filter((session) => session.sessionId !== action.sessionId),
         activeId: state.activeId === action.sessionId ? null : state.activeId,
       }

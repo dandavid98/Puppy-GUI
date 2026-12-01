@@ -288,3 +288,43 @@ describe('a switch of model after a usage limit', () => {
     expect(lastNote(state)).toContain('claude-opus-5-5 has reached its usage limit')
   })
 })
+
+describe('which chats finished while nobody was looking', () => {
+  const second: OpenedSession = { ...session, sessionId: 's2', kind: 'chat', cwd: '/chat' }
+  /** Two chats, the second on screen. */
+  const twoChats = (): AppState => run(live(), { type: 'opened', session: second })
+  const done = (sessionId: string, error?: string): Action => ({ type: 'finished', sessionId, ...(error && { error }) })
+
+  it('leaves no mark for a reply that finished in the chat on screen, in a window you are using', () => {
+    expect(run(live(), done('s1')).unread).toEqual([])
+  })
+
+  it('marks a chat that finished while another was on screen, and clears the mark when it is opened', () => {
+    const marked = run(twoChats(), done('s1'))
+    expect(marked.unread).toEqual(['s1'])
+    expect(run(marked, { type: 'activate', sessionId: 's1' }).unread).toEqual([])
+  })
+
+  it('marks the chat that finished while a page (Settings, MCP servers) covered it', () => {
+    expect(run(live(), { type: 'view', view: 'mcp' }, done('s1')).unread).toEqual(['s1'])
+  })
+
+  it('marks a reply that finished in the chat on screen while the window was in the background, and clears it when you come back', () => {
+    const away = run(live(), { type: 'focus', focused: false }, done('s1'))
+    expect(away.unread).toEqual(['s1'])
+    expect(run(away, { type: 'focus', focused: true }).unread).toEqual([])
+  })
+
+  it('keeps the mark while the window is in the background, whatever else happens', () => {
+    const away = run(live(), { type: 'focus', focused: false }, done('s1'))
+    expect(run(away, { type: 'status', status: { state: 'ready' } }).unread).toEqual(['s1'])
+  })
+
+  it('marks a turn that failed too (it needs looking at), once', () => {
+    expect(run(twoChats(), done('s1', 'It broke.'), done('s1')).unread).toEqual(['s1'])
+  })
+
+  it('forgets the mark of a conversation that is deleted', () => {
+    expect(run(twoChats(), done('s1'), { type: 'removed', sessionId: 's1' }).unread).toEqual([])
+  })
+})

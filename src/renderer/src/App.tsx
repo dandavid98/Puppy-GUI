@@ -19,6 +19,7 @@ import { packCommands } from './lib/commands'
 import { recentFolders } from './lib/format'
 import { tweakPrompt } from './lib/rewrite'
 import { useCanvas } from './state/canvas'
+import { chatMarks } from './state/chatMarks'
 import { usePuppy } from './state/usePuppy'
 import { shownModel } from './state/store'
 
@@ -30,6 +31,7 @@ export function App() {
   const summary = state.sessions.find((session) => session.sessionId === state.activeId)
   const firstMessage = thread?.items.find((item) => item.type === 'user')
   const title = summary?.title ?? (firstMessage && 'text' in firstMessage ? firstMessage.text : null)
+  const marks = useMemo(() => chatMarks(state.threads, state.unread), [state.threads, state.unread])
   const pack = state.packs.find((candidate) => candidate.id === (thread ? thread.packId : state.newChatPack))
   const commands = useMemo(() => [...packCommands(pack?.shortcuts ?? []), ...state.commands], [pack, state.commands])
   const { canvas, open: openCanvas } = useCanvas(thread ?? undefined, (text) => void actions.send(text), actions.editReply)
@@ -194,6 +196,7 @@ export function App() {
               sessions={state.sessions}
               folders={state.folders}
               activeId={state.activeId}
+              marks={marks}
               mode={state.mode}
               status={state.status}
               view={state.view}

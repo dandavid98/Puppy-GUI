@@ -73,6 +73,18 @@ export function usePuppy() {
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe())
   }, [refreshSessions])
 
+  // A reply that finishes while the window is in the background has not been seen (see markUnseen).
+  useEffect(() => {
+    const report = () => dispatch({ type: 'focus', focused: document.hasFocus() })
+    report()
+    window.addEventListener('focus', report)
+    window.addEventListener('blur', report)
+    return () => {
+      window.removeEventListener('focus', report)
+      window.removeEventListener('blur', report)
+    }
+  }, [])
+
   const loadModels = useCallback(() => {
     dispatch({ type: 'modelError', failed: false })
     api.getConfigOptions().then(

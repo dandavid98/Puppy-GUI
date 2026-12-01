@@ -1,6 +1,7 @@
 import { Bot, CircleArrowUp, CodeXml, MessagesSquare, Moon, Package, PanelLeftClose, PawPrint, Plug, Plus, Settings as SettingsIcon, Sun } from 'lucide-react'
 import type { AgentStatus, ChatFolder, SessionSummary, ThemePreference, WorkspaceKind } from '@shared/api'
 import { useDarkMode } from '../lib/useDarkMode'
+import type { ChatMark } from '../state/chatMarks'
 import type { AppState } from '../state/store'
 import { ConversationList, type ConversationActions } from './ConversationList'
 
@@ -8,6 +9,8 @@ interface Props {
   sessions: SessionSummary[]
   folders: ChatFolder[]
   activeId: string | null
+  /** Which chats are working, or finished unseen. */
+  marks: Record<string, ChatMark>
   mode: WorkspaceKind
   status: AgentStatus
   view: AppState['view']
@@ -51,7 +54,7 @@ function NavItem({ active, icon: Icon, label, onClick }: { active: boolean; icon
 }
 
 export function Sidebar(props: Props) {
-  const { sessions, folders, activeId, mode, status, view, updateAvailable, onUpdate, actions, onNew, onTheme, onSettings, onAgents, onPacks, onMcp, onCollapse } = props
+  const { sessions, folders, activeId, marks, mode, status, view, updateAvailable, onUpdate, actions, onNew, onTheme, onSettings, onAgents, onPacks, onMcp, onCollapse } = props
   const inConversation = view === 'conversation'
   const settingsOpen = view === 'settings'
   const dark = useDarkMode()
@@ -87,7 +90,7 @@ export function Sidebar(props: Props) {
         <NavItem active={view === 'mcp'} icon={Plug} label="MCP servers" onClick={onMcp} />
       </div>
 
-      <ConversationList sessions={sessions} folders={folders} mode={mode} activeId={activeId} pageOpen={!inConversation} actions={actions} />
+      <ConversationList sessions={sessions} folders={folders} mode={mode} activeId={activeId} marks={marks} pageOpen={!inConversation} actions={actions} />
 
       <div className="flex items-center gap-1 border-t border-line py-2 pr-2 pl-4">
         <span role="status" className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted">

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { FolderPlus } from 'lucide-react'
 import type { ChatFolder, SessionSummary, WorkspaceKind } from '@shared/api'
 import { organize, type FolderView } from '../lib/organize'
+import type { ChatMark } from '../state/chatMarks'
 import type { PuppyActions } from '../state/usePuppy'
 import { FolderRow } from './FolderRow'
 import { SessionRow } from './SessionRow'
@@ -18,6 +19,8 @@ interface Props {
   folders: ChatFolder[]
   mode: WorkspaceKind
   activeId: string | null
+  /** Which chats are working, or finished unseen. */
+  marks: Record<string, ChatMark>
   /** A page (Settings, Agents, MCP servers) is showing instead of a conversation: no row is current. */
   pageOpen: boolean
   actions: ConversationActions
@@ -26,7 +29,7 @@ interface Props {
 const HEADING = 'px-2.5 pb-1 text-xs font-medium text-muted'
 
 /** The sidebar's list: pinned conversations, then folders (pinned first), then the rest by day. */
-export function ConversationList({ sessions, folders, mode, activeId, pageOpen, actions }: Props) {
+export function ConversationList({ sessions, folders, mode, activeId, marks, pageOpen, actions }: Props) {
   const model = useMemo(() => organize(sessions, folders, mode), [sessions, folders, mode])
   const modeFolders = useMemo(() => folders.filter((folder) => folder.kind === mode), [folders, mode])
   /** Naming a new folder; `sessionId` is set when it came from a conversation's "Move to new folder". */
@@ -39,6 +42,7 @@ export function ConversationList({ sessions, folders, mode, activeId, pageOpen, 
       key={session.sessionId}
       session={session}
       active={!pageOpen && session.sessionId === activeId}
+      mark={marks[session.sessionId]}
       folders={modeFolders}
       onOpen={() => void actions.open(session)}
       onRename={(title) => actions.renameSession(session.sessionId, title)}
