@@ -69,9 +69,12 @@ export async function useSmallModel(page: Page): Promise<string | null> {
   await expect(picker).toBeVisible(AGENT) // the model list arrives a moment after boot: skipping here ran chats on the big model
   await picker.click()
   const options = page.getByRole('listbox', { name: 'Model' }).getByRole('option')
-  const rows = (await options.allInnerTexts()).map((text) => text.split('\n').map((part) => part.trim()))
   const wanted = process.env.PUPPY_E2E_MODEL
-  const free = rows.filter(([, cost]) => cost === 'free').map(([name]) => name)
+  const freeModels = async () =>
+    (await options.allInnerTexts()).map((text) => text.split('\n').map((part) => part.trim())).filter(([, cost]) => cost === 'free').map(([name]) => name)
+  // What each model costs is read a moment after boot, so the first spec to run may see the menu before it says which are free.
+  if (!wanted) await expect.poll(async () => (await freeModels()).length, AGENT).toBeGreaterThan(0)
+  const free = await freeModels()
   const name = wanted ?? free.find((candidate) => /haiku/i.test(candidate)) ?? free[0]
   if (!name) throw new Error('No free model in the model menu; set PUPPY_E2E_MODEL to the model these tests may use.')
   await options.filter({ has: page.getByText(name, { exact: true }) }).first().click()
