@@ -29,6 +29,10 @@ describe('Office Pro', () => {
     expect(takesInput).toEqual(['deck', 'workbook', 'doc', 'formula', 'explain-file', 'clean-data', 'dax', 'email'])
   })
 
+  it('does not let headlines claim timing or causes it was not given', () => {
+    expect(office!.instructions).toMatch(/add no timing .*cause .*or trend you were not given.*tenseless noun phrase/)
+  })
+
   it('keeps scripts out of the places people look', () => {
     expect(office!.instructions).toMatch(/scripts and previews in \/tmp\/office-pro\/ \(mkdir -p it\), never in the user's home folder/)
   })
