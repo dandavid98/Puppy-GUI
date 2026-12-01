@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fromAgent, packProblems, toAgent } from '@shared/packs'
+import { fromAgent, MAX_INSTRUCTIONS, packProblems, toAgent } from '@shared/packs'
 import { BUILTIN_PACKS } from './builtinPacks'
 
 describe('built-in packs', () => {
@@ -10,5 +10,31 @@ describe('built-in packs', () => {
 
   it('have distinct ids', () => {
     expect(new Set(BUILTIN_PACKS.map((pack) => pack.id)).size).toBe(BUILTIN_PACKS.length)
+  })
+})
+
+describe('Office Pro', () => {
+  const office = BUILTIN_PACKS.find((pack) => pack.id === 'office-pro')
+
+  it('is there, with the four marketplace servers it was built around', () => {
+    expect(office?.servers).toEqual(['wmt-excel-parser-app', 'wmt-powerbi-mcp-server', 'wmt-fintech-pbi-mcp', 'wmt-apm0021914-mcp-general-visual'])
+  })
+
+  it('has room left in the instructions Code Puppy reads', () => {
+    expect(office!.instructions.length).toBeLessThan(MAX_INSTRUCTIONS - 300)
+  })
+
+  it('takes what was typed after each shortcut only where one is meant to', () => {
+    const takesInput = office!.shortcuts.filter((shortcut) => shortcut.prompt.includes('{input}')).map((shortcut) => shortcut.name)
+    expect(takesInput).toEqual(['deck', 'workbook', 'doc', 'formula', 'explain-file', 'clean-data', 'dax', 'email'])
+  })
+
+  it('keeps scripts out of the places people look', () => {
+    expect(office!.instructions).toMatch(/scripts and previews in \/tmp\/office-pro\/ \(mkdir -p it\), never in the user's home folder/)
+  })
+
+  it('never lets Puppy send, post or delete without being told', () => {
+    expect(office!.instructions).toMatch(/Never send an email, post to Teams/)
+    expect(office!.shortcuts.find((shortcut) => shortcut.name === 'email')?.prompt).toContain('Do not send anything')
   })
 })
