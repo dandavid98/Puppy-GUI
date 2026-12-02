@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isUsable, packSources, packSourcesProblem, packsUsing, STATUS_DETAIL, STATUS_LABEL, type McpServerCheck, type PackSourceStatus } from './mcpStatus'
+import { hasNewServers, isUsable, packSources, packSourcesProblem, packsUsing, STATUS_DETAIL, STATUS_LABEL, type McpServerCheck, type PackSourceStatus } from './mcpStatus'
 import type { InstalledPack } from './packs'
 
 const pack = (name: string, servers: string[]) => ({ name, servers }) as InstalledPack
@@ -21,6 +21,13 @@ describe('packSources', () => {
   })
 })
 
+describe('hasNewServers: whether a closed warning has something new to say', () => {
+  it('is false when the same servers are out', () => expect(hasNewServers(['a', 'b'], ['a', 'b'])).toBe(false))
+  it('is false when some have come back: that is progress, not trouble', () => expect(hasNewServers(['a'], ['a', 'b'])).toBe(false))
+  it('is true when one is out that was not out when it was closed', () => expect(hasNewServers(['a', 'c'], ['a', 'b'])).toBe(true))
+  it('is true when nothing was out before', () => expect(hasNewServers(['a'], [])).toBe(true))
+})
+
 describe('packSourcesProblem', () => {
   it('says nothing while everything can be used (a server on this Mac counts)', () => {
     expect(isUsable('local')).toBe(true)
@@ -32,6 +39,14 @@ describe('packSourcesProblem', () => {
     const problem = packSourcesProblem('Seller Insights', sources)
     expect(problem?.text).toBe("Seller Insights can't use 2 of its 3 data sources right now, so it answers without them: B (sign-in needed), C (its address does not exist).")
     expect(problem?.signIn).toBe(true)
+    expect(problem?.ids).toEqual(['b', 'c']) // which, in the pack's order
+  })
+
+  it('names the same servers however each one stands, so a change of wording is not a new problem', () => {
+    const ids = (status: McpServerCheck['status']) => packSourcesProblem('P', packSources(pack('P', ['a', 'b']), [check('a', 'reachable'), check('b', status)]))?.ids
+    expect(ids('unreachable')).toEqual(['b'])
+    expect(ids('offline')).toEqual(['b'])
+    expect(ids('needs-sign-in')).toEqual(['b'])
   })
 
   it('says none when all of them are out, and does not offer a sign-in that cannot help', () => {
@@ -44,6 +59,7 @@ describe('packSourcesProblem', () => {
 
   it('offers a sign-in for a server that could not even be added', () => {
     expect(packSourcesProblem('P', packSources(pack('P', ['a']), []))?.signIn).toBe(true)
+    expect(packSourcesProblem('P', packSources(pack('P', ['a']), []))?.ids).toEqual(['a'])
   })
 
   it("never names the VPN, whatever is wrong: the app has its own VPN check, and a status only says what it saw", () => {

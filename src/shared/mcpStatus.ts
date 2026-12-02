@@ -94,6 +94,16 @@ export interface PackSourcesProblem {
   text: string
   /** Signing in would help with at least one. */
   signIn: boolean
+  /** Which servers are out, in the pack's order: what a person who has seen this problem has seen. Its wording can change between looks; this does not. */
+  ids: string[]
+}
+
+/**
+ * Whether a warning that was closed when `closedIds` were out has anything new to say about `ids`: a server out now that was not then.
+ * Some having come back is progress, and the same ones still being out is what the person already knows.
+ */
+export function hasNewServers(ids: readonly string[], closedIds: readonly string[]): boolean {
+  return ids.some((id) => !closedIds.includes(id))
 }
 
 /** Null when everything the pack lists can be used. */
@@ -105,5 +115,6 @@ export function packSourcesProblem(packName: string, sources: readonly PackSourc
   return {
     text: `${packName} can't use ${count} data sources right now, so it answers without them: ${which}.`,
     signIn: out.some((source) => source.status === 'needs-sign-in' || source.status === 'not-added'),
+    ids: out.map((source) => source.id),
   }
 }

@@ -200,6 +200,7 @@ export function usePuppy() {
 
   const actions = useMemo(() => {
     const go = (action: Action) => () => dispatch(action)
+    const loadMcp = () => void api.getMcpState().then((mcp) => dispatch({ type: 'mcp', state: mcp }), () => undefined)
     /** Something about pins or folders changed: do it, then show the new arrangement. */
     const filing = (work: () => Promise<unknown>) =>
       guard(async () => {
@@ -301,6 +302,7 @@ export function usePuppy() {
       openPacks: () => {
         dispatch({ type: 'view', view: 'packs' })
         void api.listPacks().then((packs) => dispatch({ type: 'packs', packs }), () => undefined) // a pack may have been updated from the marketplace
+        loadMcp() // the pack editor offers the servers on this Mac, which are otherwise only read when the MCP page is opened
       },
       startPackChat: (packId: string) => dispatch({ type: 'startInPack', packId }),
       // The Packs page shows its own errors, next to what failed.
@@ -311,7 +313,7 @@ export function usePuppy() {
       searchPacks: api.searchPacks,
       openMcp: () => {
         dispatch({ type: 'view', view: 'mcp' })
-        void api.getMcpState().then((mcp) => dispatch({ type: 'mcp', state: mcp }), () => undefined)
+        loadMcp()
       },
       /** A new chat with `text` already in the box, ready to finish and send. */
       ask: (text: string) => dispatch({ type: 'ask', text }),

@@ -27,7 +27,10 @@ test.beforeAll(async () => {
   )
   proxy = await startProxy(PROXY_PORT, [`${HOST}:443`])
 })
-const { page } = useApp({ PUPPY_DESKTOP_USER_DATA: profile, PUPPY_DESKTOP_PROXY_ROUTES: JSON.stringify({ [HOST]: `PROXY 127.0.0.1:${PROXY_PORT}; DIRECT` }) })
+// A proxy already in the environment is the person's own, and Puppy leaves it alone (a Code Puppy started by Puppy has one, if a server
+// of theirs needs it). So none is inherited here, or the test would be decided by the shell it was started from.
+const NO_INHERITED_PROXY = Object.fromEntries(['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'].map((name) => [name, undefined]))
+const { page } = useApp({ ...NO_INHERITED_PROXY, PUPPY_DESKTOP_USER_DATA: profile, PUPPY_DESKTOP_PROXY_ROUTES: JSON.stringify({ [HOST]: `PROXY 127.0.0.1:${PROXY_PORT}; DIRECT` }) })
 test.afterAll(async () => {
   await proxy?.close()
   try {

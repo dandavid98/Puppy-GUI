@@ -21,12 +21,17 @@ const finderEnv = (): Record<string, string> => ({
   PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
 })
 
+/** A variable given as undefined is taken out of the environment, so a test is not decided by the shell it was started from. */
+function withoutUnset(env: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+}
+
 /**
  * Launch the built app against a fresh, throwaway profile (so tests never see
  * real chats) and wait until code-puppy is connected. One app per spec file:
  * booting code-puppy is the slow part.
  */
-export function useApp(extraEnv: Record<string, string> = {}): { app: () => ElectronApplication; page: () => Page } {
+export function useApp(extraEnv: Record<string, string | undefined> = {}): { app: () => ElectronApplication; page: () => Page } {
   let app: ElectronApplication
   let page: Page
 
@@ -37,7 +42,7 @@ export function useApp(extraEnv: Record<string, string> = {}): { app: () => Elec
     app = await electron.launch({
       ...target,
       colorScheme: null, // Playwright pins "light" by default, which would mask the app's own theme switching
-      env: { ...(process.env.PUPPY_APP ? finderEnv() : process.env), PUPPY_DESKTOP_USER_DATA: mkdtempSync(join(tmpdir(), 'puppy-e2e-')), ...extraEnv },
+      env: withoutUnset({ ...(process.env.PUPPY_APP ? finderEnv() : process.env), PUPPY_DESKTOP_USER_DATA: mkdtempSync(join(tmpdir(), 'puppy-e2e-')), ...extraEnv }),
     })
     page = await app.firstWindow()
     await expect(page.getByText('Code Puppy is ready')).toBeVisible(AGENT)
