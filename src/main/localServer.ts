@@ -16,8 +16,37 @@ export function canConnect(host: string, port: number, timeoutMs = 800): Promise
   })
 }
 
-/** What asking an address showed (see ReachResult): told apart, because "the name does not exist" and "nothing answered" have different fixes. */
-export async function reachUrl(url: string, timeoutMs = 3_000): Promise<ReachResult> {
+/**
+ * Asks an HTTP proxy to open a way to host:port (CONNECT), and says whether it agreed. The name is the proxy's to look up, so a
+ * name only the proxy knows is answered. Nothing is sent through the way it opens: that the proxy agrees is the answer.
+ */
+function connectThrough(proxy: string, host: string, port: number, timeoutMs: number): Promise<boolean> {
+  return new Promise((done) => {
+    const { hostname, port: proxyPort } = new URL(proxy)
+    const socket = connect({ host: hostname, port: Number(proxyPort) || 80, timeout: timeoutMs })
+    let reply = ''
+    const finish = (agreed: boolean) => {
+      socket.destroy()
+      done(agreed)
+    }
+    const authority = host.includes(':') ? `[${host}]:${port}` : `${host}:${port}` // an IPv6 address goes in brackets
+    socket.once('connect', () => socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`))
+    socket.on('data', (chunk) => {
+      reply += chunk.toString()
+      if (reply.includes('\r\n')) finish(/^HTTP\/1\.[01] 200\b/.test(reply)) // its first line is its answer
+    })
+    socket.once('timeout', () => finish(false))
+    socket.once('error', () => finish(false))
+    socket.once('close', () => finish(false)) // closed without saying
+  })
+}
+
+/**
+ * What asking an address showed (see ReachResult): told apart, because "the name does not exist" and "nothing answered" have
+ * different fixes. Through `proxy` when the address has to go that way: then the name is the proxy's to look up, so "does not
+ * exist" cannot be told from "nothing answered", and is the second.
+ */
+export async function reachUrl(url: string, timeoutMs = 3_000, proxy?: string): Promise<ReachResult> {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -25,12 +54,13 @@ export async function reachUrl(url: string, timeoutMs = 3_000): Promise<ReachRes
     return 'unknown-host'
   }
   const host = parsed.hostname.replace(/^\[|\]$/g, '')
+  const port = Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80)
+  if (proxy) return (await connectThrough(proxy, host, port, timeoutMs)) ? 'answers' : 'no-answer'
   try {
     await lookup(host)
   } catch {
     return 'unknown-host'
   }
-  const port = Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80)
   return (await canConnect(host, port, timeoutMs)) ? 'answers' : 'no-answer'
 }
 

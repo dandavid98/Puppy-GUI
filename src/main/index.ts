@@ -32,6 +32,8 @@ import { resolveRedirects } from './redirects'
 import { SessionIndex } from './sessionIndex'
 import { SettingsStore } from './settings'
 import { reachUrl } from './localServer'
+import { AgentEnvironment } from './agentEnvironment'
+import { routeOverrides, systemRoute } from './proxyRoutes'
 import { loginShellPath } from './shellPath'
 import { updateAvailable } from './updater'
 import { UpdateWatch } from './updateWatch'
@@ -119,12 +121,16 @@ void app.whenReady().then(() => {
   const catalog = new AgentCatalog(python)
   const chosenAgent = settings.get().defaultAgent
   const agentChosen = chosenAgent ? catalog.use(chosenAgent) : Promise.resolve()
+  const routeInTest = routeOverrides(process.env.PUPPY_DESKTOP_PROXY_ROUTES) // a test cannot change the system's rules
   const mcp = new McpService(join(data, 'mcp-servers.json'), {
     market: new CodePuppyMarketplace(python),
     catalog: new CodePuppyCatalog(python, npmRegistry()),
     vault: new McpVault(join(data, 'mcp-secrets.json'), new KeychainCipher(keychainStore(keychainService()))),
     resolveUrl: resolveRedirects,
-    reach: (url) => reachUrl(url),
+    reach: (url, proxy) => reachUrl(url, 3_000, proxy ?? undefined),
+    // Walmart's network sends some addresses through a proxy (its PAC file says which); Chromium's resolver reads it, as a browser does.
+    route: (url) => systemRoute(async (asked) => routeInTest?.(asked) ?? session.defaultSession.resolveProxy(asked), url),
+    env: process.env,
   })
 
   const connections = new ConnectionService(join(data, 'connections.json'), {
@@ -135,7 +141,13 @@ void app.whenReady().then(() => {
   // One Code Puppy per project folder; chats and scratch sessions share the one started in the chat folder.
   const chatDir = join(data, 'chat-workspace')
   const levels = new PermissionLevels()
-  const agents = new AgentPool((folder) => new PuppyAgent(locateCodePuppy, folder, info.logPath, info.version, () => agentChosen, (sessionId) => levels.get(sessionId)), chatDir)
+  // Code Puppy takes a proxy from its environment, once, as it starts: the servers of the person's own that the network sends through one need it.
+  const agentEnvironment = new AgentEnvironment(() => mcp.proxyEnvironment(), () => agents.restart())
+  const beforeAgentStarts = async () => {
+    await agentEnvironment.refresh()
+    await agentChosen
+  }
+  const agents: AgentPool = new AgentPool((folder) => new PuppyAgent(locateCodePuppy, folder, info.logPath, info.version, beforeAgentStarts, (sessionId) => levels.get(sessionId), () => agentEnvironment.get()), chatDir)
   const index = new SessionIndex(join(data, 'sessions.json'))
   // The user's real quota, read through code-puppy's own Python (never touching their token).
   const quota = new QuotaService(python)
@@ -158,7 +170,7 @@ void app.whenReady().then(() => {
   const vpn = new VpnWatch()
   const updates = new UpdateWatch(() => updateAvailable({ appPath: app.getAppPath(), packaged: app.isPackaged }))
   registerIpc({ agents, fallback, workspace, organizer, settings, quota, vpn, updates, info, previewDir, window: () => mainWindow })
-  registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, window: () => mainWindow, push: (channel, payload) => mainWindow?.webContents.send(channel, payload) })
+  registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, followServers: () => agentEnvironment.follow(), window: () => mainWindow, push: (channel, payload) => mainWindow?.webContents.send(channel, payload) })
   openWindow()
   mkdirSync(chatDir, { recursive: true }) // the home process starts in it
   void agents.home.context().catch(() => undefined) // warm up now; errors reach the UI via status events

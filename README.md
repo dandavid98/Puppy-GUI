@@ -152,3 +152,12 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   before (`targetOf`), compared without whitespace (`@shared/sameText`: replay trims each part and the window runs them together).
   Anything that does not match exactly, or an unknown envelope format, changes nothing. Canvas requests carry the draft in
   `<draft>` tags (`lib/rewrite.ts`), which the chat folds away.
+- **Servers behind a proxy** (`proxyRoutes.ts`, `agentEnvironment.ts`, `McpService.proxyEnvironment`). Walmart's PAC file sends some addresses
+  (not its own) through a proxy. A browser follows the PAC; Code Puppy does not: it uses a proxy only when `HTTPS_PROXY` is in its
+  environment, read once as it starts. So Puppy asks Electron's resolver (`session.resolveProxy`, which reads the system PAC) about each
+  server of the person's own, and when one needs a proxy it starts Code Puppy with that proxy and Walmart's NO_PROXY list; adding or
+  removing such a server starts Code Puppy again, only if that environment changed. The add-time check runs with the same environment, so
+  a check that passes means a chat will too. Two things that look like bugs and are not: Code Puppy's Walmart plugin adds `localhost` and
+  `127.0.0.1` to NO_PROXY itself every time it starts, so those are never proxied (`staysDirect`); and httpx writes an IPv6 address into a
+  proxied plain-http request without its brackets. So no test can have a working server behind a proxy: `e2e/mcpProxy.spec.ts` checks who
+  asked the proxy for what, and `PUPPY_DESKTOP_PROXY_ROUTES` (JSON, host to route) stands in for the system's rules.

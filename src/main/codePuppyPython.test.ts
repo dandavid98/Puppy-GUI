@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { inlinePython, PRELUDE, pythonNextTo, readSentinel, runScript, SENTINEL, type Runner } from './codePuppyPython'
+import { inlinePython, PRELUDE, pythonNextTo, readSentinel, runPython, runScript, SENTINEL, type Runner } from './codePuppyPython'
 import { parseInline } from './testing/parseInline'
 
 describe('readSentinel', () => {
@@ -76,5 +76,30 @@ describe.skipIf(!existsSync(codePuppyPython))('inlinePython, in a folder that sh
       ),
     )
     expect(stdout.trim()).toBe('stdlib')
+  })
+})
+
+describe('the environment a script is run with', () => {
+  // node stands in for the interpreter: all that matters is what the child process sees.
+  const show = (name: string) => ['-e', `process.stdout.write(process.env.${name} ?? 'unset')`]
+
+  it("is added to the app's own, which is how a Python program is told of a proxy", async () => {
+    expect(await runPython(process.execPath, show('PUPPY_TEST_PROXY'), 10_000, '', { PUPPY_TEST_PROXY: 'http://proxy.example.com:8080' })).toBe('http://proxy.example.com:8080')
+  })
+
+  it("leaves the app's own in place beside it, and adds nothing when given nothing", async () => {
+    expect(await runPython(process.execPath, show('PATH'), 10_000, '', { PUPPY_TEST_PROXY: 'x' })).toBe(process.env.PATH)
+    expect(await runPython(process.execPath, show('PUPPY_TEST_PROXY'), 10_000)).toBe('unset')
+  })
+
+  it('is handed on by runScript to whatever runs it', async () => {
+    const seen: (Record<string, string> | undefined)[] = []
+    const run: Runner = async (_python, _args, _timeout, _input, environment) => {
+      seen.push(environment)
+      return ''
+    }
+    await runScript('python3', 'pass', { environment: { HTTPS_PROXY: 'http://proxy.example.com:8080' } }, run)
+    await runScript('python3', 'pass', {}, run)
+    expect(seen).toEqual([{ HTTPS_PROXY: 'http://proxy.example.com:8080' }, undefined])
   })
 })

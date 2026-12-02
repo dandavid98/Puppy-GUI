@@ -9,6 +9,7 @@ import type { Catalog, CatalogTemplate } from './mcpCatalog'
 import type { Marketplace, MarketplaceToken } from './mcpMarketplace'
 import { allowedUrl, correctCatalogSpec, CUSTOM_KEY_VARIABLE, mentions, packageMirrors, parseSpec, strings, text, TOKEN_VARIABLE, toAcpSpec, type ServerSpec } from './mcpSpec'
 import type { McpVault } from './mcpVault'
+import { proxyEnvironment as environmentFor, proxyFromRoute, proxyName, staysDirect } from './proxyRoutes'
 
 /**
  * The MCP servers the user added to Puppy, from Walmart's marketplace, Code
@@ -108,8 +109,12 @@ export interface McpSources {
   vault: McpVault
   /** Where a remote server really lives (see redirects.ts). */
   resolveUrl?: (url: string) => Promise<string>
-  /** What asking a remote server's address shows: it answers, its name does not exist, or nothing answers. */
-  reach: (url: string) => Promise<ReachResult>
+  /** What asking a remote server's address shows: it answers, its name does not exist, or nothing answers. Through `proxy` when it has to go that way. */
+  reach: (url: string, proxy: string | null) => Promise<ReachResult>
+  /** What the system's proxy rules say about an address, in Chromium's words (`PROXY host:port; DIRECT`): see proxyRoutes.ts. */
+  route: (url: string) => Promise<string>
+  /** The environment Puppy runs in: where it shows whether the person has a proxy of their own. */
+  env: NodeJS.ProcessEnv
 }
 
 export class McpService extends EventEmitter<{ changed: [McpState] }> {
@@ -199,12 +204,18 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
     const spec: ServerSpec = { type: 'http', url, headers: key ? { Authorization: `Bearer \${${CUSTOM_KEY_VARIABLE}}` } : {} }
     const values: Record<string, string> = key ? { [CUSTOM_KEY_VARIABLE]: key } : {}
     const [prefix] = toolPrefixes([name])
+    const { proxy, environment } = await this.approach(url, displayName)
     try {
-      await this.sources.catalog.check(toAcpSpec(spec, prefix, values))
+      await this.sources.catalog.check(toAcpSpec(spec, prefix, values), environment)
     } catch (error) {
       const reason = error instanceof Error ? error.message : ''
       // The check often cannot say why (a refused key comes back as just "Server returned an error response"), so it says what to look at.
-      const lines = [`${displayName} did not answer as an MCP server, so it was not added.`, key ? reason.split(key).join('***') : reason, key ? 'Check the address and the key.' : 'Check the address.']
+      const lines = [
+        `${displayName} did not answer as an MCP server, so it was not added.`,
+        key ? reason.split(key).join('***') : reason,
+        environment && proxy ? `Tried through the proxy ${proxyName(proxy)}.` : '', // so a failure is not read as the proxy having been skipped
+        key ? 'Check the address and the key.' : 'Check the address.',
+      ]
       throw new Error(lines.filter(Boolean).join('\n'))
     }
     if (key) this.sources.vault.set(id, values)
@@ -266,14 +277,19 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
    */
   async check(): Promise<McpServerCheck[]> {
     const token = this.servers.some((server) => server.variables.includes(TOKEN_VARIABLE)) ? await this.freshToken() : null
-    const shown = await Promise.all(this.servers.map((server) => (server.type === 'stdio' ? null : this.sources.reach(server.url).catch((): ReachResult => 'no-answer'))))
+    const proxies = await Promise.all(this.servers.map((server) => (server.source === 'custom' && server.type !== 'stdio' ? this.proxyOf(server.url) : null)))
+    const shown = await Promise.all(this.servers.map((server, index) => (server.type === 'stdio' ? null : this.sources.reach(server.url, proxies[index] ?? null).catch((): ReachResult => 'no-answer'))))
     const networkUp = shown.includes('answers')
-    return this.servers.map((server, index) => ({
-      id: server.id,
-      displayName: server.displayName,
-      status: this.statusOf(server, shown[index], networkUp, token),
-      ...(server.type !== 'stdio' && { host: new URL(server.url).hostname }),
-    }))
+    return this.servers.map((server, index) => {
+      const proxy = proxies[index]
+      return {
+        id: server.id,
+        displayName: server.displayName,
+        status: this.statusOf(server, shown[index], networkUp, token),
+        ...(server.type !== 'stdio' && { host: new URL(server.url).hostname }),
+        ...(proxy && { via: new URL(proxy).hostname }),
+      }
+    })
   }
 
   private statusOf(server: StoredMcpServer, shown: ReachResult | null, networkUp: boolean, token: string | null): McpServerStatus {
@@ -293,6 +309,53 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
       ...(server.source === 'marketplace' ? {} : this.sources.vault.get(server.id)), // catalog and own servers keep their keys there
       ...(token ? { [TOKEN_VARIABLE]: token } : {}),
     }
+  }
+
+  /**
+   * What Code Puppy is started with so that the person's own servers reach their addresses: the proxy the network sends them
+   * through (see proxyRoutes.ts), for the whole process. Nothing when none of them needs one, so a person who adds no such server
+   * sees no change. Only their own servers count: the marketplace's and the catalog's work as they are. One that is switched off
+   * still counts, so switching it on needs no restart. Looked up each time, since it changes with the network.
+   */
+  async proxyEnvironment(): Promise<Record<string, string>> {
+    const proxied = await this.proxiedServers()
+    const [first] = proxied
+    if (!first) return {}
+    return environmentFor(first.proxy, proxied.filter(({ proxy }) => proxy === first.proxy).map(({ host }) => host), this.sources.env)
+  }
+
+  /** How a server about to be added is reached, and what the check is given for it: Code Puppy will be started with the same, so a check that passes means a chat will too. */
+  private async approach(url: string, displayName: string): Promise<{ proxy: string | null; environment?: Record<string, string> }> {
+    const proxy = await this.proxyOf(url)
+    if (!proxy) return { proxy }
+    const proxied = await this.proxiedServers()
+    const clash = proxied.find((other) => other.proxy !== proxy)
+    if (clash) throw new Error(`${displayName} needs the proxy ${proxyName(proxy)}, but ${clash.host} already goes through ${proxyName(clash.proxy)}. Puppy can use one proxy at a time.`)
+    const environment = environmentFor(proxy, [...proxied.map(({ host }) => host), new URL(url).hostname], this.sources.env)
+    return { proxy, environment: Object.keys(environment).length ? environment : undefined } // none when the person has a proxy of their own
+  }
+
+  /**
+   * The proxy to reach an address through, or null for direct. Never throws: a lookup that fails is a direct connection, as before.
+   * An address Code Puppy keeps direct whatever it is told (see staysDirect) is direct here too, so a check agrees with a chat.
+   */
+  private async proxyOf(url: string): Promise<string | null> {
+    try {
+      if (staysDirect(new URL(url).hostname)) return null
+      return proxyFromRoute(await this.sources.route(url))
+    } catch {
+      return null
+    }
+  }
+
+  private async proxiedServers(): Promise<{ host: string; proxy: string }[]> {
+    const found: { host: string; proxy: string }[] = []
+    for (const server of this.servers) {
+      if (server.source !== 'custom' || server.type === 'stdio') continue
+      const proxy = await this.proxyOf(server.url)
+      if (proxy) found.push({ host: new URL(server.url).hostname, proxy })
+    }
+    return found
   }
 
   private has(id: string): boolean {

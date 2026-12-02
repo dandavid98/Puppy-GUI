@@ -64,3 +64,64 @@ describe('reachUrl', () => {
     expect(await reachUrl('not a url')).toBe('unknown-host')
   })
 })
+
+describe('reachUrl through a proxy', () => {
+  const servers: Server[] = []
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close()
+  })
+
+  /** A proxy that answers every CONNECT with `reply` (or says nothing), and notes what it was asked to connect to. */
+  async function proxy(reply: string | null) {
+    const asked: string[] = []
+    const server = createServer((socket) => {
+      socket.once('data', (chunk) => {
+        asked.push(chunk.toString().split('\r\n')[0] ?? '')
+        if (reply !== null) socket.end(reply)
+      })
+      socket.on('error', () => undefined)
+    }).listen(0, '127.0.0.1')
+    servers.push(server)
+    await new Promise((done) => server.once('listening', done))
+    return { asked, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` }
+  }
+
+  it('asks the proxy to open a way to the name, so a name only the proxy knows is answered, not called unknown', async () => {
+    const { asked, url } = await proxy('HTTP/1.1 200 Connection established\r\n\r\n')
+    expect(await reachUrl('https://only-the-proxy-knows.invalid/aitrace/api/mcp', 2_000, url)).toBe('answers') // DNS has never heard of it
+    expect(asked).toEqual(['CONNECT only-the-proxy-knows.invalid:443 HTTP/1.1'])
+  })
+
+  it('asks for the port the address names', async () => {
+    const named = await proxy('HTTP/1.0 200 OK\r\n\r\n')
+    await reachUrl('http://only-the-proxy-knows.invalid:8123/mcp', 2_000, named.url)
+    expect(named.asked).toEqual(['CONNECT only-the-proxy-knows.invalid:8123 HTTP/1.1'])
+  })
+
+  it('writes an IPv6 address as a proxy wants it: in brackets, before the port', async () => {
+    const { asked, url } = await proxy('HTTP/1.1 200 OK\r\n\r\n')
+    await reachUrl('http://[::1]:8123/mcp', 2_000, url)
+    expect(asked).toEqual(['CONNECT [::1]:8123 HTTP/1.1'])
+  })
+
+  it.each([
+    ['refuses', 'HTTP/1.1 502 Bad Gateway\r\n\r\n'],
+    ['wants a sign-in first', 'HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'],
+  ])('says nothing answered when the proxy %s', async (_what, reply) => {
+    const { url } = await proxy(reply)
+    expect(await reachUrl('https://only-the-proxy-knows.invalid/mcp', 2_000, url)).toBe('no-answer')
+  })
+
+  it('says nothing answered when the proxy stays silent, or is not there at all', async () => {
+    const silent = await proxy(null)
+    expect(await reachUrl('https://only-the-proxy-knows.invalid/mcp', 300, silent.url)).toBe('no-answer')
+    const gone = await proxy('HTTP/1.1 200 OK\r\n\r\n')
+    servers.pop()?.close()
+    expect(await reachUrl('https://only-the-proxy-knows.invalid/mcp', 2_000, gone.url)).toBe('no-answer')
+  })
+
+  it('still says unknown for something that is not an address, proxy or not', async () => {
+    const { url } = await proxy('HTTP/1.1 200 OK\r\n\r\n')
+    expect(await reachUrl('not a url', 2_000, url)).toBe('unknown-host')
+  })
+})

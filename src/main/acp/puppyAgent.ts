@@ -55,6 +55,8 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
     private readonly beforeStart: () => Promise<unknown> = async () => undefined,
     /** How much each chat may do without asking: at full access its permission questions are answered "allow". */
     levelOf: (sessionId: string) => PermissionLevel = () => 'standard',
+    /** Added to Puppy's own environment at every start (see McpService.proxyEnvironment): asked again each time, since it changes with the network. */
+    private readonly environment: () => NodeJS.ProcessEnv = () => ({}),
   ) {
     super()
     this.permissions = new PermissionBroker((prompt) => this.emit('permissionRequest', prompt), levelOf)
@@ -124,7 +126,7 @@ export class PuppyAgent extends EventEmitter<Events> implements Agent {
     const child = spawn(command, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd: this.folder,
-      env: { ...process.env, PWD: this.folder }, // shells trust $PWD over the real directory when it disagrees
+      env: { ...process.env, ...this.environment(), PWD: this.folder }, // shells trust $PWD over the real directory when it disagrees
     })
     this.child = child
     const log = createWriteStream(this.logPath, { flags: 'a' })

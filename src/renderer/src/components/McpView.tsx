@@ -44,7 +44,8 @@ export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
-  const { checks, checking: checkingServers, refresh } = useMcpChecks(checkServers, mcp?.signedIn)
+  // Read again whenever the sign-in or the list of servers changes: a server just added has no standing yet, and its row would say "Checking..." for good.
+  const { checks, checking: checkingServers, refresh } = useMcpChecks(checkServers, `${mcp?.signedIn}|${mcp?.servers.map((server) => server.id).join(',')}`)
 
   const added = useMemo(() => new Set(mcp?.servers.map((server) => server.id)), [mcp])
   // The ones that can run on this Mac first.
@@ -90,7 +91,7 @@ export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog
                 <li key={server.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0 flex-1">
                     <Switch label={server.displayName} description={usedBy(packsUsing(packs, server.id), server.enabled)} checked={server.enabled} onChange={(enabled) => void attempt(() => setServerEnabled(server.id, enabled))} />
-                    <ServerStatusLine status={standing?.status} host={standing?.host} onSignIn={signInNow} signingIn={signingIn} />
+                    <ServerStatusLine status={standing?.status} host={standing?.host} via={standing?.via} onSignIn={signInNow} signingIn={signingIn} />
                   </div>
                   <button type="button" onClick={() => void attempt(() => removeServer(server.id))} aria-label={`Remove ${server.displayName}`} title="Remove" className="rounded-md p-1.5 text-muted hover:bg-raised hover:text-danger">
                     <Trash2 size={15} aria-hidden />

@@ -1,107 +1,11 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { McpServer } from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'vitest'
-import type { McpCatalogEntry } from '@shared/api'
-import type { Catalog, CatalogTemplate } from './mcpCatalog'
-import type { Marketplace, MarketplaceToken, McpServerConfig } from './mcpMarketplace'
-import { completeValues, McpService, toAcpServers, toolPrefixes, type McpSources, type StoredMcpServer } from './mcpServers'
-import { McpVault, type Cipher } from './mcpVault'
-
-const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJleHAiOjk5OTk5OTk5OTl9.signature-part'
-const KEY = 'ghp_super-secret-key-123'
-
-const config = (id: string, overrides: Partial<McpServerConfig> = {}): McpServerConfig => ({
-  id,
-  name: id,
-  displayName: id.toUpperCase(),
-  type: 'http',
-  url: `https://${id}.walmart.com/mcp`,
-  headers: { 'WM_SVC.NAME': id, Authorization: 'Bearer $PUPPY_MARKETPLACE_TOKEN' },
-  ...overrides,
-})
-
-function fakeMarket(token: MarketplaceToken = { token: TOKEN, expiresAt: null }) {
-  const calls = { token: 0, list: 0, signIn: 0 }
-  const market: Marketplace = {
-    list: async () => {
-      calls.list++
-      return [{ id: 'a', displayName: 'A', description: '', tags: [], author: '', verified: true }]
-    },
-    config: async (id) => (id === 'gone' ? null : config(id)),
-    token: async () => {
-      calls.token++
-      return token
-    },
-    signIn: async () => {
-      calls.signIn++
-      return { token: TOKEN, expiresAt: null }
-    },
-  }
-  return { market, calls }
-}
-
-const entry = (id: string, overrides: Partial<McpCatalogEntry> = {}): McpCatalogEntry => ({
-  id,
-  displayName: id.toUpperCase(),
-  description: '',
-  category: 'Development',
-  tags: [],
-  verified: true,
-  fields: [],
-  unavailable: null,
-  deprecated: false,
-  ...overrides,
-})
-
-const github: CatalogTemplate = {
-  entry: entry('github', {
-    fields: [
-      { name: 'repo_dir', label: 'Repository folder', default: '/tmp', required: false, secret: false },
-      { name: 'GITHUB_TOKEN', label: 'GITHUB_TOKEN', default: '', required: true, secret: true },
-    ],
-  }),
-  name: 'github',
-  spec: { type: 'stdio', command: 'npx', args: ['-y', 'server-github', '${repo_dir}'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '$GITHUB_TOKEN' } },
-}
-const files: CatalogTemplate = { entry: entry('filesystem'), name: 'filesystem', spec: { type: 'stdio', command: 'npx', args: ['-y', 'server-filesystem', '/tmp'], env: {} } }
-const docker: CatalogTemplate = { entry: entry('docker', { unavailable: 'Needs docker' }), name: 'docker', spec: { type: 'stdio', command: 'npx', args: [], env: {} } }
-
-function fakeCatalog(fail: string | null = null) {
-  const checked: McpServer[] = []
-  const catalog: Catalog = {
-    list: async () => [github, files, docker],
-    check: async (server) => {
-      checked.push(server)
-      if (fail) throw new Error(fail)
-      return 3
-    },
-  }
-  return { catalog, checked }
-}
-
-/** Reversible and obviously not plain text: enough to show nothing is written in the clear. */
-const cipher: Cipher = {
-  isEncryptionAvailable: () => true,
-  encryptString: (plain) => Buffer.from([...plain].reverse().join('')),
-  decryptString: (sealed) => [...sealed.toString()].reverse().join(''),
-}
-
-function setup({ market = fakeMarket().market, catalog = fakeCatalog().catalog, now = Date.now, reach = (async () => 'answers') as McpSources['reach'] } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'puppy-mcp-'))
-  const paths = { servers: join(dir, 'mcp-servers.json'), secrets: join(dir, 'mcp-secrets.json') }
-  const make = () => new McpService(paths.servers, { market, catalog, reach, vault: new McpVault(paths.secrets, cipher) }, now)
-  return { service: make(), make, paths, onDisk: () => safeRead(paths.servers) + safeRead(paths.secrets) }
-}
-
-const safeRead = (path: string) => {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return ''
-  }
-}
+import { cipher, config, fakeCatalog, fakeMarket, github, KEY, safeRead, setup, TOKEN } from './mcpTestKit'
+import { completeValues, McpService, toAcpServers, toolPrefixes, type StoredMcpServer } from './mcpServers'
+import type { McpServerConfig } from './mcpMarketplace'
+import { McpVault } from './mcpVault'
 
 describe('toolPrefixes', () => {
   it('keeps short names, trims long ones, and never repeats one', () => {
@@ -168,7 +72,7 @@ describe('McpService: marketplace', () => {
   it('saves the address a server redirects to, since Code Puppy does not follow redirects', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'puppy-mcp-'))
     const service = new McpService(join(dir, 'mcp-servers.json'), {
-      reach: async () => 'answers',
+      reach: async () => 'answers', route: async () => 'DIRECT', env: {},
       market: fakeMarket().market,
       catalog: fakeCatalog().catalog,
       vault: new McpVault(join(dir, 's.json'), cipher),
@@ -309,7 +213,7 @@ describe('McpService: catalog', () => {
     const { service, paths, make } = setup()
     await service.addFromCatalog('github', { GITHUB_TOKEN: KEY })
     writeFileSync(paths.secrets, JSON.stringify({ 'catalog:github': { GITHUB_TOKEN: '!!!' } }))
-    const unreadable = new McpService(paths.servers, { reach: async () => 'answers', market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
+    const unreadable = new McpService(paths.servers, { reach: async () => 'answers', route: async () => 'DIRECT', env: {}, market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
     expect(await unreadable.sessionServers()).toEqual([])
     make().remove('catalog:github')
     expect(readFileSync(paths.secrets, 'utf8')).not.toContain('catalog:github')
@@ -394,7 +298,7 @@ describe('McpService: your own server', () => {
     const { service, paths, make } = setup()
     await service.addCustom(mine)
     expect((await service.check()).map(({ status }) => status)).toEqual(['reachable'])
-    const unreadable = new McpService(paths.servers, { reach: async () => 'answers', market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
+    const unreadable = new McpService(paths.servers, { reach: async () => 'answers', route: async () => 'DIRECT', env: {}, market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
     expect((await unreadable.check()).map(({ status }) => status)).toEqual(['needs-setup'])
     expect(await unreadable.sessionServers()).toEqual([])
     make().remove('custom:aitrace-datasets')

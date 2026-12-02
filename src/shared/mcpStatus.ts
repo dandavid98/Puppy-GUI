@@ -25,6 +25,8 @@ export interface McpServerCheck {
   status: McpServerStatus
   /** The name it is reached at (not the path, never a key), for a server that is reached over the network. */
   host?: string
+  /** The proxy's name, when this server is reached through one: the network sends some addresses that way (see proxyRoutes.ts). */
+  via?: string
 }
 
 /** What a pack lists that is not even saved (the marketplace could not be asked), as well as what is. */

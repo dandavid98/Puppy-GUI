@@ -21,8 +21,11 @@ export interface CatalogTemplate {
 
 export interface Catalog {
   list(): Promise<CatalogTemplate[]>
-  /** Starts the server, lists its tools, stops it. Resolves to the tool count; rejects with the reason it failed. */
-  check(server: McpServer): Promise<number>
+  /**
+   * Starts the server, lists its tools, stops it. Resolves to the tool count; rejects with the reason it failed.
+   * `environment` is added to the script's own: a proxy to reach it through, for a server the person's network sends that way.
+   */
+  check(server: McpServer, environment?: Record<string, string>): Promise<number>
 }
 
 const LIST_SCRIPT = `
@@ -170,8 +173,8 @@ export class CodePuppyCatalog implements Catalog {
     return toTemplates(await runScript(this.interpreter(), LIST_SCRIPT, { args: [this.registry], timeoutMs: 90_000 }, this.run))
   }
 
-  async check(server: McpServer): Promise<number> {
-    const options = { args: [String(CHECK_SECONDS)], timeoutMs: (CHECK_SECONDS + 20) * 1000, input: JSON.stringify(server) }
+  async check(server: McpServer, environment?: Record<string, string>): Promise<number> {
+    const options = { args: [String(CHECK_SECONDS)], timeoutMs: (CHECK_SECONDS + 20) * 1000, input: JSON.stringify(server), environment }
     return toToolCount(await runScript(this.interpreter(), CHECK_SCRIPT, options, this.run))
   }
 }

@@ -21,6 +21,7 @@ function fakeCodePuppy({ answerAfter = 0, ignoreSigterm = false, exitCode }: Fak
   const binary = join(dir, 'code-puppy')
   const script = `
 process.stderr.write('PID ' + process.pid + '\\n')
+process.stderr.write('ENV ' + JSON.stringify({ HTTPS_PROXY: process.env.HTTPS_PROXY ?? null, NO_PROXY: process.env.NO_PROXY ?? null }) + '\\n')
 ${ignoreSigterm ? "process.on('SIGTERM', () => {})" : ''}
 ${exitCode === undefined ? '' : `process.exit(${exitCode})`}
 let buffered = ''
@@ -42,9 +43,9 @@ setInterval(() => {}, 1 << 30)
 
 const agents: PuppyAgent[] = []
 
-function agentFor(fake: Fake): { agent: PuppyAgent; log: string; statuses: AgentStatus[] } {
+function agentFor(fake: Fake, environment?: () => NodeJS.ProcessEnv): { agent: PuppyAgent; log: string; statuses: AgentStatus[] } {
   const { binary, log } = fakeCodePuppy(fake)
-  const agent = new PuppyAgent(() => binary, tmpdir(), log, 'test')
+  const agent = new PuppyAgent(() => binary, tmpdir(), log, 'test', undefined, undefined, environment)
   const statuses: AgentStatus[] = []
   agent.on('status', (status) => statuses.push(status))
   agents.push(agent)
@@ -60,6 +61,18 @@ async function pidIn(log: string): Promise<number> {
     await sleep(20)
   }
   throw new Error('the fake never started')
+}
+
+type Proxied = { HTTPS_PROXY: string | null; NO_PROXY: string | null }
+
+/** The proxy variables each start of the fake saw, once at least `count` starts have been logged. */
+async function startsIn(log: string, count = 1): Promise<Proxied[]> {
+  for (let tries = 0; tries < 100; tries++) {
+    const found = [...readFileSync(log, { encoding: 'utf8', flag: 'a+' }).matchAll(/ENV (\{.*\})/g)].map((match) => JSON.parse(match[1] ?? 'null') as Proxied)
+    if (found.length >= count) return found
+    await sleep(20)
+  }
+  throw new Error('the fake never reported its environment')
 }
 
 function alive(pid: number): boolean {
@@ -115,6 +128,27 @@ describe('PuppyAgent', () => {
     expect(agent.status.state).toBe('error')
     agent.stop()
     expect(agent.status.state).not.toBe('error')
+  })
+
+  it("starts Code Puppy with the environment it is given, on top of Puppy's own", async () => {
+    const { agent, log } = agentFor({}, () => ({ HTTPS_PROXY: 'http://proxy.example.com:8080', NO_PROXY: 'localhost,.walmart.com' }))
+    await agent.context()
+    expect(await startsIn(log)).toEqual([{ HTTPS_PROXY: 'http://proxy.example.com:8080', NO_PROXY: 'localhost,.walmart.com' }])
+  })
+
+  it('adds nothing when it is given nothing: a proxy is never invented', async () => {
+    const { agent, log } = agentFor({})
+    await agent.context()
+    expect(await startsIn(log)).toEqual([{ HTTPS_PROXY: process.env.HTTPS_PROXY ?? null, NO_PROXY: process.env.NO_PROXY ?? null }])
+  })
+
+  it('asks again at every start, so a restart picks up a proxy that has changed', async () => {
+    let proxy = 'http://first.example.com:1'
+    const { agent, log } = agentFor({}, () => ({ HTTPS_PROXY: proxy }))
+    await agent.context()
+    proxy = 'http://second.example.com:2'
+    await agent.restart()
+    expect((await startsIn(log, 2)).map((start) => start.HTTPS_PROXY)).toEqual(['http://first.example.com:1', 'http://second.example.com:2'])
   })
 
   it('reports a missing Code Puppy as an error instead of hanging', async () => {

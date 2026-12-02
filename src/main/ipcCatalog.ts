@@ -18,6 +18,8 @@ interface Deps {
   packs: PackService
   agents: AgentPool
   settings: SettingsStore
+  /** Called after a server is added or removed: starts Code Puppy again if its environment (a proxy) should now be different. */
+  followServers: () => Promise<void>
   window: () => BrowserWindow | null
   push: (channel: string, payload?: unknown) => void
 }
@@ -26,8 +28,10 @@ interface Deps {
 const searchHome = () => process.env.PUPPY_DESKTOP_SEARCH_HOME || homedir()
 
 /** The Agents and MCP servers pages. */
-export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, window, push }: Deps): void {
+export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, followServers, window, push }: Deps): void {
   mcp.on('changed', (state) => push(Push.mcpState, state))
+  // In the background: what was asked is done, and Code Puppy starting again is not something to wait for (its status shows it).
+  const follow = () => void followServers().catch(() => undefined)
 
   ipcMain.handle(Invoke.listAgents, () => catalog.list())
   ipcMain.handle(Invoke.setDefaultAgent, async (_event, name): Promise<AgentList> => {
@@ -46,7 +50,11 @@ export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, s
   ipcMain.handle(Invoke.checkMcpServers, () => mcp.check())
   ipcMain.handle(Invoke.listMcpMarketplace, () => mcp.marketplace())
   ipcMain.handle(Invoke.addMcpServer, (_event, id) => mcp.add(String(id)))
-  ipcMain.handle(Invoke.removeMcpServer, (_event, id) => mcp.remove(String(id)))
+  ipcMain.handle(Invoke.removeMcpServer, (_event, id) => {
+    const state = mcp.remove(String(id))
+    follow()
+    return state
+  })
   ipcMain.handle(Invoke.setMcpServerEnabled, (_event, id, enabled) => mcp.setEnabled(String(id), enabled === true))
   ipcMain.handle(Invoke.signInToMcp, () => mcp.signIn())
   ipcMain.handle(Invoke.listMcpCatalog, () => mcp.catalog())
@@ -89,5 +97,9 @@ export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, s
   ipcMain.handle(Invoke.addMcpCatalogServer, (_event, id, values) =>
     mcp.addFromCatalog(String(id), values && typeof values === 'object' ? (values as Record<string, unknown>) : {}),
   )
-  ipcMain.handle(Invoke.addCustomMcpServer, (_event, draft) => mcp.addCustom((draft && typeof draft === 'object' ? draft : {}) as CustomMcpDraft))
+  ipcMain.handle(Invoke.addCustomMcpServer, async (_event, draft) => {
+    const state = await mcp.addCustom((draft && typeof draft === 'object' ? draft : {}) as CustomMcpDraft)
+    follow()
+    return state
+  })
 }
