@@ -20,6 +20,8 @@ export interface SessionMeta {
   model?: string
   /** The pack it was started in: reopening it runs it with the pack's rules and servers again. */
   packId?: string
+  /** The agent whose card it was started from. Only says where it began (the sidebar's icon); the chat itself is not bound to it. */
+  agent?: string
 }
 
 /**
@@ -39,12 +41,12 @@ export class SessionIndex {
     return this.entries[sessionId]
   }
 
-  create(sessionId: string, kind: WorkspaceKind, packId?: string): SessionMeta {
-    return this.save(sessionId, { kind, title: null, updatedAt: new Date().toISOString(), ...(packId && { packId }) })
+  create(sessionId: string, kind: WorkspaceKind, packId?: string, agent?: string): SessionMeta {
+    return this.save(sessionId, { kind, title: null, updatedAt: new Date().toISOString(), ...(packId && { packId }), ...(agent && { agent }) })
   }
 
   /** Patch an existing entry. Does not bump updatedAt: renaming is not "using". */
-  update(sessionId: string, patch: Partial<Omit<SessionMeta, 'kind' | 'packId'>>): SessionMeta | undefined {
+  update(sessionId: string, patch: Partial<Omit<SessionMeta, 'kind' | 'packId' | 'agent'>>): SessionMeta | undefined {
     const existing = this.entries[sessionId]
     return existing ? this.save(sessionId, { ...existing, ...patch }) : undefined
   }

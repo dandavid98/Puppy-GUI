@@ -10,8 +10,14 @@ describe('summarize', () => {
     const meta = { kind: 'chat' as const, title: 'Hello', updatedAt: '2026-11-24T10:00:00Z' }
     expect(summarize({ sessionId: 's1', cwd: '/repo' }, meta)).toEqual({
       sessionId: 's1', cwd: '/repo', kind: 'chat', title: 'Hello', updatedAt: '2026-11-24T10:00:00Z', contextTokens: null,
-      pinned: false, folderId: null, packId: null,
+      pinned: false, folderId: null, packId: null, agent: null,
     })
+  })
+
+  it('carries the agent a chat was started from, and none for a chat that was not', () => {
+    const base = { kind: 'chat' as const, title: 'Hello', updatedAt: '2026-11-24T10:00:00Z' }
+    expect(summarize({ sessionId: 's1', cwd: '/repo' }, { ...base, agent: 'qa-kitten' })).toMatchObject({ agent: 'qa-kitten', packId: null })
+    expect(summarize({ sessionId: 's1', cwd: '/repo' }, base)).toMatchObject({ agent: null })
   })
 
   it('carries the pin and folder the user chose', () => {

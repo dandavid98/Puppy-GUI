@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Ellipsis, FolderInput, FolderMinus, FolderPlus, PencilLine, Pin, PinOff, Trash } from 'lucide-react'
 import type { ChatFolder, SessionSummary } from '@shared/api'
+import { chatKind } from '../lib/chatKind'
 import { folderName } from '../lib/format'
 import type { ChatMark } from '../state/chatMarks'
+import { ChatKindIcon } from './ChatKindIcon'
 import { ChatMarker, MARK_SPOKEN } from './ChatMarker'
 import { InlineEdit } from './ui/InlineEdit'
 import { Menu, type MenuItem } from './ui/Menu'
@@ -55,6 +57,7 @@ export function SessionRow({ session, active, mark, folders, onOpen, onRename, o
         className={`w-full rounded-lg py-1.5 pr-8 pl-2.5 text-left text-sm ${active ? 'bg-raised' : 'hover:bg-raised/70'}`}
       >
         <span className="flex items-center gap-1.5">
+          <ChatKindIcon kind={chatKind(session)} />
           {session.pinned && (
             <>
               <Pin size={11} aria-hidden className="shrink-0 text-muted" />
@@ -71,7 +74,7 @@ export function SessionRow({ session, active, mark, folders, onOpen, onRename, o
             </>
           )}
         </span>
-        {session.kind === 'code' && <span className="block truncate text-xs text-muted">{folderName(session.cwd)}</span>}
+        {session.kind === 'code' && <span className="block truncate pl-[19px] text-xs text-muted">{folderName(session.cwd)}</span>}
       </button>
       <div className="absolute top-1.5 right-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100">
         <Menu

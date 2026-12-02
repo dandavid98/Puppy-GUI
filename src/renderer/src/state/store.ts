@@ -56,7 +56,8 @@ export interface AppState {
   /** The pack the chat about to start belongs to; null is a plain chat. */
   newChatPack: string | null
   /** Text to start a new conversation's message with (e.g. "Ask for this agent"); `id` tells repeats apart. */
-  draft: { text: string; id: number } | null
+  /** Text waiting in the box of a new chat; `agent` is the agent whose card asked for it. */
+  draft: { text: string; id: number; agent?: string } | null
   /** The user's MCP servers and marketplace sign-in; null until read. */
   mcp: McpState | null
   /** Off the VPN, Code Puppy cannot reach its servers and turns just hang. */
@@ -103,7 +104,7 @@ export type Action =
   | { type: 'modelError'; failed: boolean }
   | { type: 'view'; view: AppState['view'] }
   /** Start a new chat with this text already in the box. */
-  | { type: 'ask'; text: string }
+  | { type: 'ask'; text: string; agent?: string }
   | { type: 'packs'; packs: InstalledPack[] }
   | { type: 'startInPack'; packId: string }
   | { type: 'mcp'; state: McpState }
@@ -228,6 +229,7 @@ function withRow(state: AppState, action: Extract<Action, { type: 'sent' }>): Ap
     pinned: false,
     folderId: null,
     ...(thread.packId && { packId: thread.packId }),
+    ...(thread.agent && { agent: thread.agent }),
   }
   return { ...state, sessions: [row, ...state.sessions] }
 }
@@ -366,7 +368,7 @@ function reduce(state: AppState, action: Action): AppState {
     case 'view':
       return { ...state, view: action.view }
     case 'ask':
-      return { ...state, mode: 'chat', activeId: null, view: 'conversation', preview: null, newChatPack: null, draft: { text: action.text, id: (state.draft?.id ?? 0) + 1 } }
+      return { ...state, mode: 'chat', activeId: null, view: 'conversation', preview: null, newChatPack: null, draft: { text: action.text, id: (state.draft?.id ?? 0) + 1, ...(action.agent && { agent: action.agent }) } }
     case 'packs':
       return { ...state, packs: action.packs }
     case 'startInPack':

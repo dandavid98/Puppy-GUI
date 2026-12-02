@@ -157,6 +157,11 @@ describe('the sidebar row of a conversation', () => {
     expect(run(fresh(), opened, send('hello')).sessions[0]).toMatchObject({ packId: 'p' })
   })
 
+  it('remembers the agent a conversation was started from, so its row says so before the real list arrives', () => {
+    const opened: Action = { type: 'opened', session: { sessionId: 's1', cwd: '/chat', kind: 'chat', permission: 'standard', model: null, configOptions: [], agent: 'qa-kitten' } }
+    expect(run(fresh(), opened, send('hello')).sessions[0]).toMatchObject({ agent: 'qa-kitten' })
+  })
+
   it('is titled from the attachments when there is no text', () => {
     const image: Attachment = { kind: 'text', name: 'notes.txt', mimeType: 'text/plain', text: 'x' }
     expect(run(fresh(), send('  ', [image])).sessions[0].title).toBe('notes.txt')
@@ -193,6 +198,9 @@ describe('asking for an agent', () => {
   })
 
   it('tells a repeat of the same request apart, so the box fills again', () => {
+    const fromCard = run(initialState, { type: 'ask', text: 'Use the QA Kitten agent to ', agent: 'qa-kitten' })
+    expect(fromCard.draft).toMatchObject({ text: 'Use the QA Kitten agent to ', agent: 'qa-kitten' }) // the new chat knows which agent's card it came from
+    expect(run(fromCard, { type: 'mode', mode: 'chat' }).draft).toBeNull() // and a later new chat does not
     const twice = run(initialState, { type: 'ask', text: 'same' }, { type: 'ask', text: 'same' })
     expect(twice.draft).toEqual({ text: 'same', id: 2 })
   })

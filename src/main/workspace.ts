@@ -43,6 +43,7 @@ export function summarize(info: SessionInfo, meta: SessionMeta): SessionSummary 
     pinned: meta.pinned ?? false,
     folderId: meta.folderId ?? null,
     packId: meta.packId ?? null,
+    agent: meta.agent ?? null,
   }
 }
 
@@ -165,16 +166,16 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
       .sort(newestFirst)
   }
 
-  async create(kind: WorkspaceKind, folder?: string, packId?: string): Promise<OpenedSession> {
+  async create(kind: WorkspaceKind, folder?: string, packId?: string, agent?: string): Promise<OpenedSession> {
     const pack = packId ? await this.openPack(packId) : null
     const cwd = pack?.folder ?? (kind === 'chat' ? this.chatDir : folder)
     if (!cwd) throw new Error('Pick a project folder before starting a code session.')
     if (kind === 'code' && !isDirectory(cwd)) throw new Error(`That folder no longer exists: ${cwd}`)
     const response = await this.newSession(cwd, await this.mcpServers(pack?.servers))
     this.roots.add(cwd)
-    this.index.create(response.sessionId, kind, packId)
+    this.index.create(response.sessionId, kind, packId, agent)
     // A new chat starts on the default: Code Puppy's model, which no chat's own choice ever moves.
-    return { sessionId: response.sessionId, cwd, kind, permission: 'standard', model: null, configOptions: response.configOptions ?? [], packId: packId ?? null }
+    return { sessionId: response.sessionId, cwd, kind, permission: 'standard', model: null, configOptions: response.configOptions ?? [], packId: packId ?? null, agent: agent ?? null }
   }
 
   /** A pack's chat folder and servers, or an error that says what is wrong (packs only exist for chats). */
@@ -189,6 +190,7 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     if (!isDirectory(cwd)) throw new Error(`That folder no longer exists: ${cwd}`)
     // A pack's chat reopens in the pack's folder (its rules may have changed since) and with the pack's servers.
     const packId = this.index.get(sessionId)?.packId ?? null
+    const agent = this.index.get(sessionId)?.agent ?? null
     const pack = packId ? await this.packs?.open(packId) : null
     const where = pack?.folder ?? cwd
     const context = await this.contextIn(where)
@@ -199,7 +201,7 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     // Restored on THIS connection, never through contextFor: should Code Puppy restart again meanwhile,
     // contextFor would start a reopen that waits on this very load, and the chat would hang for good.
     const permission = await this.restorePermission(sessionId, context)
-    return { sessionId, cwd: where, kind, permission, model: await this.models.restore(sessionId, setOptionOn(context)), configOptions: response.configOptions ?? [], packId }
+    return { sessionId, cwd: where, kind, permission, model: await this.models.restore(sessionId, setOptionOn(context)), configOptions: response.configOptions ?? [], packId, agent }
   }
 
   /**

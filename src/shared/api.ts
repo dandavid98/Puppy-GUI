@@ -265,6 +265,8 @@ export interface SessionSummary {
   folderId: string | null
   /** The pack it was started in (see @shared/packs), if any. */
   packId?: string | null
+  /** The agent whose card it was started from (the Agents page's "Ask for ..."), if any. A chat is not bound to it: it says where the chat began. */
+  agent?: string | null
 }
 
 /** A folder the user made to file conversations in. Each belongs to one tab: chat folders hold chats, code folders hold code sessions. */
@@ -306,6 +308,8 @@ export interface OpenedSession {
   configOptions: SessionConfigOption[]
   /** The pack it runs in, if any. */
   packId?: string | null
+  /** The agent it was started from, if any. */
+  agent?: string | null
 }
 
 export interface PermissionPrompt {
@@ -333,7 +337,7 @@ export interface PuppyApi {
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   listSessions(): Promise<SessionSummary[]>
   /** `packId` starts a chat in a pack (see @shared/packs): its rules and servers, and no others'. */
-  newSession(kind: WorkspaceKind, cwd?: string, packId?: string): Promise<OpenedSession>
+  newSession(kind: WorkspaceKind, cwd?: string, packId?: string, agent?: string): Promise<OpenedSession>
   loadSession(sessionId: string, cwd: string): Promise<OpenedSession>
   /**
    * Rewrite an idle chat's saved history (Code Puppy really remembers the change). Rejects, changing nothing,

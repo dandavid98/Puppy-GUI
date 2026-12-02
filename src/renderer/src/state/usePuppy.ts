@@ -99,7 +99,7 @@ export function usePuppy() {
     loadModels()
   }, [state.status.state, refreshSessions, loadModels])
 
-  const { activeId, mode, folder, threads, pendingUrl, newChatPermission, newChatModel, newChatPack, packs } = state
+  const { activeId, mode, folder, threads, pendingUrl, newChatPermission, newChatModel, newChatPack, packs, draft } = state
   const defaultModel = (state.model?.currentValue as string | undefined) ?? null
   const activeRef = useRef(activeId)
   activeRef.current = activeId
@@ -133,7 +133,7 @@ export function usePuppy() {
       let sessionId = activeId
       try {
         if (!sessionId) {
-          const session = await api.newSession(mode, folder ?? undefined, newChatPack ?? undefined)
+          const session = await api.newSession(mode, folder ?? undefined, newChatPack ?? undefined, draft?.agent) // an agent's card started this chat, if one did
           dispatch({ type: 'opened', session })
           sessionId = session.sessionId
           try {
@@ -155,7 +155,7 @@ export function usePuppy() {
       }
       void refreshSessions()
     },
-    [activeId, mode, folder, newChatPermission, newChatModel, newChatPack, packs, threads, refreshSessions],
+    [activeId, mode, folder, newChatPermission, newChatModel, newChatPack, packs, draft, threads, refreshSessions],
   )
 
   const open = useCallback(
@@ -316,7 +316,7 @@ export function usePuppy() {
         loadMcp()
       },
       /** A new chat with `text` already in the box, ready to finish and send. */
-      ask: (text: string) => dispatch({ type: 'ask', text }),
+      ask: (text: string, agent?: string) => dispatch({ type: 'ask', text, ...(agent && { agent }) }),
       // The pages below show their own errors, next to what failed, so these hand back plain promises.
       listAgents: api.listAgents,
       setDefaultAgent: async (name: string) => {

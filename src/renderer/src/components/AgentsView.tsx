@@ -8,8 +8,8 @@ import { Select } from './ui/Select'
 interface Props {
   listAgents: () => Promise<AgentList>
   setDefaultAgent: (name: string) => Promise<AgentList>
-  /** Start a new chat with this text in the box. */
-  onAsk: (text: string) => void
+  /** Start a new chat with this text in the box, from this agent's card. */
+  onAsk: (text: string, agent: string) => void
   /** A reply is in progress: switching agents restarts Code Puppy, which would stop it. */
   busy: boolean
 }
@@ -109,7 +109,7 @@ export function AgentsView({ listAgents, setDefaultAgent, onAsk, busy }: Props) 
           {shown.length ? (
             <ul aria-label="Agents" className="grid gap-3 sm:grid-cols-2">
               {shown.map((agent) => (
-                <AgentCard key={agent.name} agent={agent} isDefault={agent.name === list.current} onAsk={() => onAsk(askText(agent))} />
+                <AgentCard key={agent.name} agent={agent} isDefault={agent.name === list.current} onAsk={() => onAsk(askText(agent), agent.name)} />
               ))}
             </ul>
           ) : (

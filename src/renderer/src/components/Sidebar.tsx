@@ -1,8 +1,9 @@
-import { Bot, CircleArrowUp, CodeXml, MessagesSquare, Moon, Package, PanelLeftClose, PawPrint, Plug, Plus, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { CircleArrowUp, Moon, PanelLeftClose, PawPrint, Plug, Plus, Settings as SettingsIcon, Sun, type LucideIcon } from 'lucide-react'
 import type { AgentStatus, ChatFolder, SessionSummary, ThemePreference, WorkspaceKind } from '@shared/api'
 import { useDarkMode } from '../lib/useDarkMode'
 import type { ChatMark } from '../state/chatMarks'
 import type { AppState } from '../state/store'
+import { KIND_ICON } from './ChatKindIcon'
 import { ConversationList, type ConversationActions } from './ConversationList'
 
 interface Props {
@@ -39,7 +40,7 @@ const STATUS_DOT: Record<AgentStatus['state'], string> = {
 }
 const ICON_BUTTON = 'rounded-md p-1.5 text-muted hover:bg-raised hover:text-ink'
 
-function NavItem({ active, icon: Icon, label, onClick }: { active: boolean; icon: typeof CodeXml; label: string; onClick: () => void }) {
+function NavItem({ active, icon: Icon, label, onClick }: { active: boolean; icon: LucideIcon; label: string; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -83,10 +84,10 @@ export function Sidebar(props: Props) {
           </span>
           {mode === 'chat' ? 'New chat' : 'New code session'}
         </button>
-        <NavItem active={inConversation && mode === 'chat'} icon={MessagesSquare} label="Chat" onClick={() => onNew('chat')} />
-        <NavItem active={inConversation && mode === 'code'} icon={CodeXml} label="Code" onClick={() => onNew('code')} />
-        <NavItem active={view === 'packs'} icon={Package} label="Packs" onClick={onPacks} />
-        <NavItem active={view === 'agents'} icon={Bot} label="Agents" onClick={onAgents} />
+        <NavItem active={inConversation && mode === 'chat'} icon={KIND_ICON.chat} label="Chat" onClick={() => onNew('chat')} />
+        <NavItem active={inConversation && mode === 'code'} icon={KIND_ICON.code} label="Code" onClick={() => onNew('code')} />
+        <NavItem active={view === 'packs'} icon={KIND_ICON.pack} label="Packs" onClick={onPacks} />
+        <NavItem active={view === 'agents'} icon={KIND_ICON.agent} label="Agents" onClick={onAgents} />
         <NavItem active={view === 'mcp'} icon={Plug} label="MCP servers" onClick={onMcp} />
       </div>
 
