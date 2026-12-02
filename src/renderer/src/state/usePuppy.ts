@@ -327,6 +327,7 @@ export function usePuppy() {
       // Changes to the server list arrive as an onMcpState push, so nothing here needs dispatching.
       addMcpServer: api.addMcpServer,
       addMcpCatalogServer: api.addMcpCatalogServer,
+      addCustomMcpServer: api.addCustomMcpServer,
       removeMcpServer: api.removeMcpServer,
       setMcpServerEnabled: api.setMcpServerEnabled,
       checkMcpServers: api.checkMcpServers,

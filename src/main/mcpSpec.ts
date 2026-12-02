@@ -15,6 +15,9 @@ export type ServerSpec =
 /** The marketplace sign-in, which code-puppy's own server configs refer to by this name. */
 export const TOKEN_VARIABLE = 'PUPPY_MARKETPLACE_TOKEN'
 
+/** The key of a server the user added by its address: what its header holds a placeholder for, and what the vault keeps it under. */
+export const CUSTOM_KEY_VARIABLE = 'PUPPY_SERVER_KEY'
+
 /** Walmart's mirrors: the public npm and PyPI registries are not reachable from its network. */
 export const WALMART_NPM = 'https://npm.ci.artifacts.walmart.com/artifactory/api/npm/npme-npm/'
 const WALMART_PYPI = 'https://pypi.ci.artifacts.walmart.com/artifactory/api/pypi/external-pypi/simple'

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
-import { Invoke, Push, type AgentList, type ConnectionDraft } from '@shared/api'
+import { Invoke, Push, type AgentList, type ConnectionDraft, type CustomMcpDraft } from '@shared/api'
 import { toPack } from '@shared/packs'
 import type { AgentPool } from './acp/agentPool'
 import type { AgentCatalog } from './agentCatalog'
@@ -89,4 +89,5 @@ export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, s
   ipcMain.handle(Invoke.addMcpCatalogServer, (_event, id, values) =>
     mcp.addFromCatalog(String(id), values && typeof values === 'object' ? (values as Record<string, unknown>) : {}),
   )
+  ipcMain.handle(Invoke.addCustomMcpServer, (_event, draft) => mcp.addCustom((draft && typeof draft === 'object' ? draft : {}) as CustomMcpDraft))
 }

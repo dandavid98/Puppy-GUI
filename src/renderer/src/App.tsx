@@ -120,6 +120,7 @@ export function App() {
           listCatalog={actions.listMcpCatalog}
           addServer={actions.addMcpServer}
           addCatalogServer={actions.addMcpCatalogServer}
+          addCustomServer={actions.addCustomMcpServer}
           removeServer={actions.removeMcpServer}
           setServerEnabled={actions.setMcpServerEnabled}
           signIn={actions.signInToMcp}

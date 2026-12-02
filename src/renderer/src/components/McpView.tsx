@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from 'react'
 import { BadgeCheck, RefreshCw, Trash2 } from 'lucide-react'
-import { catalogServerId, type ConnectionActions, type McpCatalogEntry, type McpListing, type McpState } from '@shared/api'
+import { catalogServerId, type ConnectionActions, type CustomMcpDraft, type McpCatalogEntry, type McpListing, type McpState } from '@shared/api'
 import { packsUsing, type McpServerCheck } from '@shared/mcpStatus'
 import type { InstalledPack } from '@shared/packs'
 import { useMcpChecks } from '../state/useMcpChecks'
 import { readableError } from '../state/usePuppy'
 import { ConnectionsSection } from './ConnectionsSection'
 import { McpCatalogItem } from './McpCatalogItem'
+import { McpCustomForm } from './McpCustomForm'
 import { AddControl, McpSearchList } from './McpSearchList'
 import { ServerStatusLine } from './ServerStatusLine'
 import { BUTTON, Page, Section } from './ui/Page'
@@ -21,6 +22,7 @@ interface Props {
   listCatalog: () => Promise<McpCatalogEntry[]>
   addServer: (id: string) => Promise<McpState>
   addCatalogServer: (id: string, values: Record<string, string>) => Promise<McpState>
+  addCustomServer: (draft: CustomMcpDraft) => Promise<McpState>
   removeServer: (id: string) => Promise<McpState>
   setServerEnabled: (id: string, enabled: boolean) => Promise<McpState>
   signIn: () => Promise<McpState>
@@ -37,7 +39,7 @@ function usedBy(names: string[], enabled: boolean): string | undefined {
 const listingText = (listing: McpListing) => `${listing.displayName} ${listing.description} ${listing.author} ${listing.tags.join(' ')}`
 const entryText = (entry: McpCatalogEntry) => `${entry.displayName} ${entry.description} ${entry.category} ${entry.tags.join(' ')}`
 
-export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog, addServer, addCatalogServer, removeServer, setServerEnabled, signIn, connections }: Props) {
+export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog, addServer, addCatalogServer, addCustomServer, removeServer, setServerEnabled, signIn, connections }: Props) {
   const [adding, setAdding] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -65,7 +67,7 @@ export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog
   return (
     <Page
       title="MCP servers"
-      description="Give Code Puppy more tools, from Walmart's MCP marketplace or Code Puppy's own catalog. Servers you add here are Puppy's only: Code Puppy in the terminal does not see them. They join new chats, and chats you reopen."
+      description="Give Code Puppy more tools, from Walmart's MCP marketplace, Code Puppy's own catalog, or an address of your own. Servers you add here are Puppy's only: Code Puppy in the terminal does not see them. They join new chats, and chats you reopen."
     >
       <ConnectionsSection signedIn={mcp?.signedIn} actions={connections} signIn={signIn} />
       {error && <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>}
@@ -98,8 +100,12 @@ export function McpView({ mcp, packs, checkServers, listMarketplace, listCatalog
             })}
           </ul>
         ) : (
-          <p className="text-sm text-muted">None yet. Add one from the marketplace or the catalog below.</p>
+          <p className="text-sm text-muted">None yet. Add one from the marketplace, the catalog, or your own address below.</p>
         )}
+      </Section>
+
+      <Section title="Add your own server" description="Have the address of an MCP server, such as one your team hosts? Add it with its key. Puppy asks it once to check it answers before saving it.">
+        <McpCustomForm locked={busy} onAdd={addCustomServer} onBusy={setChecking} />
       </Section>
 
       <McpSearchList

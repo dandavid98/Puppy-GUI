@@ -1,17 +1,18 @@
 import { EventEmitter } from 'node:events'
 import type { McpServer } from '@agentclientprotocol/sdk'
-import { catalogIdOf, catalogServerId, type McpCatalogEntry, type McpListing, type McpSource, type McpState } from '@shared/api'
+import { catalogIdOf, catalogServerId, customServerId, type CustomMcpDraft, type McpCatalogEntry, type McpListing, type McpSource, type McpState } from '@shared/api'
 import type { McpServerCheck, McpServerStatus, ReachResult } from '@shared/mcpStatus'
+import { slug } from '@shared/packs'
 import { readJson, writeJsonAtomic } from './jsonFile'
 import { readToken } from './jwt'
 import type { Catalog, CatalogTemplate } from './mcpCatalog'
 import type { Marketplace, MarketplaceToken } from './mcpMarketplace'
-import { correctCatalogSpec, mentions, packageMirrors, parseSpec, strings, TOKEN_VARIABLE, toAcpSpec, type ServerSpec } from './mcpSpec'
+import { allowedUrl, correctCatalogSpec, CUSTOM_KEY_VARIABLE, mentions, packageMirrors, parseSpec, strings, text, TOKEN_VARIABLE, toAcpSpec, type ServerSpec } from './mcpSpec'
 import type { McpVault } from './mcpVault'
 
 /**
- * The MCP servers the user added to Puppy, from Walmart's marketplace or Code
- * Puppy's catalog. Kept in Puppy's own data folder (never in code-puppy's
+ * The MCP servers the user added to Puppy, from Walmart's marketplace, Code
+ * Puppy's catalog or an address of their own. Kept in Puppy's own data folder (never in code-puppy's
  * mcp_servers.json, so the terminal is unaffected) and handed to Code Puppy per
  * chat through ACP when a session starts.
  *
@@ -66,7 +67,7 @@ export function readServers(path: string): StoredMcpServer[] {
     if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.name !== 'string') return []
     const parsed = parseSpec(raw.type ?? 'http', raw)
     if (!parsed) return []
-    const source = raw.source === 'catalog' ? 'catalog' : 'marketplace'
+    const source: McpSource = raw.source === 'catalog' || raw.source === 'custom' ? raw.source : 'marketplace'
     const spec = source === 'catalog' ? correctCatalogSpec(catalogIdOf(raw.id), parsed) : parsed
     return [{
       id: raw.id,
@@ -179,6 +180,38 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
     return this.state
   }
 
+  /**
+   * A hosted server the user adds by its address, with the key it asks for (sent as a Bearer header), if any. Like a catalog
+   * server it is asked once first (a real MCP handshake, with the key), so one that does not answer, or refuses the key, is not
+   * added. The address and a placeholder are saved; the key goes only to the encrypted vault, and never into an error message.
+   */
+  async addCustom(draft: CustomMcpDraft): Promise<McpState> {
+    const displayName = text(draft.name).trim()
+    const url = text(draft.url).trim()
+    const key = text(draft.key).trim()
+    const name = slug(displayName)
+    if (!name) throw new Error('Give it a name, with at least one letter in it.')
+    if (!allowedUrl(url)) throw new Error('Its address must start with https:// (http:// is allowed only for a server on this Mac).')
+    if (/\s/.test(key)) throw new Error('The key can\'t have spaces or line breaks in it: paste just the key, without "Bearer".')
+    const id = customServerId(name)
+    if (this.has(id)) throw new Error(`${displayName} is already added. Remove it first to add it again.`)
+
+    const spec: ServerSpec = { type: 'http', url, headers: key ? { Authorization: `Bearer \${${CUSTOM_KEY_VARIABLE}}` } : {} }
+    const values: Record<string, string> = key ? { [CUSTOM_KEY_VARIABLE]: key } : {}
+    const [prefix] = toolPrefixes([name])
+    try {
+      await this.sources.catalog.check(toAcpSpec(spec, prefix, values))
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : ''
+      // The check often cannot say why (a refused key comes back as just "Server returned an error response"), so it says what to look at.
+      const lines = [`${displayName} did not answer as an MCP server, so it was not added.`, key ? reason.split(key).join('***') : reason, key ? 'Check the address and the key.' : 'Check the address.']
+      throw new Error(lines.filter(Boolean).join('\n'))
+    }
+    if (key) this.sources.vault.set(id, values)
+    this.save([...this.servers, { id, name, displayName, source: 'custom', enabled: true, variables: Object.keys(values), ...spec }])
+    return this.state
+  }
+
   remove(id: string): McpState {
     this.sources.vault.delete(id)
     this.save(this.servers.filter((server) => server.id !== id))
@@ -257,7 +290,7 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
   /** What a server is given when a chat starts: its keys from the vault, and the marketplace sign-in. Whatever is missing is simply absent. */
   private valuesOf(server: StoredMcpServer, token: string | null): Record<string, string> {
     return {
-      ...(server.source === 'catalog' ? this.sources.vault.get(server.id) : {}),
+      ...(server.source === 'marketplace' ? {} : this.sources.vault.get(server.id)), // catalog and own servers keep their keys there
       ...(token ? { [TOKEN_VARIABLE]: token } : {}),
     }
   }

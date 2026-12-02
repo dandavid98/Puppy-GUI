@@ -96,11 +96,21 @@ export interface McpServerInfo {
   source: McpSource
 }
 
-export type McpSource = 'marketplace' | 'catalog'
+export type McpSource = 'marketplace' | 'catalog' | 'custom'
+
+/** A server the user adds by its address: a hosted one, with the key it asks for (if any). The key goes one way, to Puppy's encrypted store: never back to the window. */
+export interface CustomMcpDraft {
+  name: string
+  /** `https://`, or `http://` for a server on this Mac. */
+  url: string
+  /** Sent as `Authorization: Bearer <key>`. Empty for a server that needs none. */
+  key: string
+}
 
 /** A catalog server's id among the user's servers, kept apart from marketplace ids. */
 const CATALOG_PREFIX = 'catalog:'
 export const catalogServerId = (catalogId: string): string => `${CATALOG_PREFIX}${catalogId}`
+export const customServerId = (name: string): string => `custom:${name}`
 export const catalogIdOf = (serverId: string): string => (serverId.startsWith(CATALOG_PREFIX) ? serverId.slice(CATALOG_PREFIX.length) : serverId)
 
 /** Something the user fills in when adding a catalog server: a setting (a database path) or a key (secret). */
@@ -400,6 +410,8 @@ export interface PuppyApi {
   listMcpCatalog(): Promise<McpCatalogEntry[]>
   /** Starts the server once to check it works (and to download it), then adds it. `values` go one way: never back to the window. */
   addMcpCatalogServer(id: string, values: Record<string, string>): Promise<McpState>
+  /** Asks the server once (a real MCP handshake, with the key) to check it answers, then adds it. A server that does not answer is not added, and the reason is the error. */
+  addCustomMcpServer(draft: CustomMcpDraft): Promise<McpState>
   onMcpState(listener: (state: McpState) => void): Unsubscribe
   onStatus(listener: (status: AgentStatus) => void): Unsubscribe
   onSessionUpdate(listener: (notification: SessionNotification) => void): Unsubscribe
@@ -490,6 +502,7 @@ export const Invoke = {
   installPack: 'packs:install',
   publishPack: 'packs:publish',
   addMcpCatalogServer: 'mcp:add-catalog',
+  addCustomMcpServer: 'mcp:add-custom',
 } as const satisfies Partial<Record<keyof PuppyApi, string>>
 
 /** Push channels (main → renderer via webContents.send). */

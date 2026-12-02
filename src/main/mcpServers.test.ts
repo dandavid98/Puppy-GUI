@@ -316,6 +316,92 @@ describe('McpService: catalog', () => {
   })
 })
 
+describe('McpService: your own server', () => {
+  const SECRET = 'at_super-secret-key-456'
+  const mine = { name: 'AITrace Datasets', url: 'https://aitrace.example.com/api/mcp', key: SECRET }
+  const bearer = (key: string) => ({ name: 'Authorization', value: `Bearer ${key}` })
+
+  it('starts it once with the real key before adding it; saves the address and a placeholder, and the key only encrypted', async () => {
+    const { catalog, checked } = fakeCatalog()
+    const { service, onDisk } = setup({ catalog })
+    const state = await service.addCustom(mine)
+    expect(state.servers).toEqual([{ id: 'custom:aitrace-datasets', displayName: 'AITrace Datasets', enabled: true, source: 'custom' }])
+    expect(checked).toEqual([{ type: 'http', name: 'aitrace-datasets', url: mine.url, headers: [bearer(SECRET)] }])
+    expect(onDisk()).toContain(mine.url)
+    expect(onDisk()).toContain('Bearer ${')
+    expect(onDisk()).not.toContain(SECRET)
+    expect(JSON.stringify(state)).not.toContain(SECRET)
+  })
+
+  it('hands the key to new chats, read from the vault in memory, even after a restart', async () => {
+    const { service, make } = setup()
+    await service.addCustom(mine)
+    expect(await make().sessionServers()).toEqual([{ type: 'http', name: 'aitrace-datasets', url: mine.url, headers: [bearer(SECRET)] }])
+  })
+
+  it('adds one that needs no key: no header, and nothing put in the vault', async () => {
+    const { catalog, checked } = fakeCatalog()
+    const { service, paths, make } = setup({ catalog })
+    await service.addCustom({ name: 'Open docs', url: 'http://localhost:8123/mcp', key: '  ' }) // on this Mac, plain http is fine
+    expect(checked).toEqual([{ type: 'http', name: 'open-docs', url: 'http://localhost:8123/mcp', headers: [] }])
+    expect(safeRead(paths.secrets)).toBe('')
+    expect(await make().sessionServers()).toEqual(checked)
+  })
+
+  it.each([
+    ['no name', { ...mine, name: '  ' }, 'Give it a name'],
+    ['a name with no letters in it', { ...mine, name: '123 !!' }, 'Give it a name'],
+    ['an address that is not https', { ...mine, url: 'http://aitrace.example.com/api/mcp' }, 'https://'],
+    ['an address that is not an address', { ...mine, url: 'aitrace' }, 'https://'],
+    ['a key pasted with "Bearer" in front', { ...mine, key: `Bearer ${SECRET}` }, 'without "Bearer"'],
+    ['a key with a line break in it', { ...mine, key: `${SECRET}\nX-Evil: 1` }, 'line breaks'],
+  ])('refuses %s, without starting anything or saving anything', async (_what, draft, said) => {
+    const { catalog, checked } = fakeCatalog()
+    const { service, onDisk } = setup({ catalog })
+    await expect(service.addCustom(draft)).rejects.toThrow(said)
+    expect(checked).toEqual([])
+    expect(service.state.servers).toEqual([])
+    expect(onDisk()).not.toContain(SECRET)
+  })
+
+  it('adds a server once: a second with the same name is refused, and not started', async () => {
+    const { catalog, checked } = fakeCatalog()
+    const { service } = setup({ catalog })
+    await service.addCustom(mine)
+    await expect(service.addCustom({ ...mine, name: 'aitrace   datasets', key: 'at_other' })).rejects.toThrow('already added')
+    expect(checked).toHaveLength(1)
+    expect(service.state.servers).toHaveLength(1)
+  })
+
+  it('does not add one that does not answer, says why, and never repeats the key back', async () => {
+    const { service, onDisk } = setup({ catalog: fakeCatalog(`401 Unauthorized: bad credentials "${SECRET}"`).catalog })
+    const failure = await service.addCustom(mine).catch((error: Error) => error)
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toContain('AITrace Datasets did not answer as an MCP server, so it was not added.')
+    expect((failure as Error).message).toContain('401 Unauthorized')
+    expect((failure as Error).message).not.toContain(SECRET)
+    expect((failure as Error).message).toContain('Check the address and the key.') // the check cannot always say which was wrong
+    expect(service.state.servers).toEqual([])
+    expect(onDisk()).not.toContain(SECRET)
+  })
+
+  it('says only the address is worth checking when no key was given', async () => {
+    const { service } = setup({ catalog: fakeCatalog('Server returned an error response').catalog })
+    await expect(service.addCustom({ name: 'Open docs', url: 'https://docs.example.com/mcp', key: '' })).rejects.toThrow(/Server returned an error response\nCheck the address\.$/)
+  })
+
+  it('stands as reachable with its key, needs setup when the key can no longer be read, and forgets the key when removed', async () => {
+    const { service, paths, make } = setup()
+    await service.addCustom(mine)
+    expect((await service.check()).map(({ status }) => status)).toEqual(['reachable'])
+    const unreadable = new McpService(paths.servers, { reach: async () => 'answers', market: fakeMarket().market, catalog: fakeCatalog().catalog, vault: new McpVault(paths.secrets, { ...cipher, decryptString: () => { throw new Error('Keychain reset') } }) })
+    expect((await unreadable.check()).map(({ status }) => status)).toEqual(['needs-setup'])
+    expect(await unreadable.sessionServers()).toEqual([])
+    make().remove('custom:aitrace-datasets')
+    expect(readFileSync(paths.secrets, 'utf8')).not.toContain('custom:aitrace-datasets')
+  })
+})
+
 describe('McpService: how each saved server stands (check)', () => {
   const statuses = async (service: McpService) => Object.fromEntries((await service.check()).map(({ id, status }) => [id, status]))
 
