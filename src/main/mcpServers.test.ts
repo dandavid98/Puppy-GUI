@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { cipher, config, fakeCatalog, fakeMarket, github, KEY, safeRead, setup, TOKEN } from './mcpTestKit'
-import { completeValues, McpService, toAcpServers, toolPrefixes, type StoredMcpServer } from './mcpServers'
+import { completeValues, hintFor, McpService, toAcpServers, toolPrefixes, type StoredMcpServer } from './mcpServers'
 import type { McpServerConfig } from './mcpMarketplace'
 import { McpVault } from './mcpVault'
 
@@ -303,6 +303,34 @@ describe('McpService: your own server', () => {
     expect(await unreadable.sessionServers()).toEqual([])
     make().remove('custom:aitrace-datasets')
     expect(readFileSync(paths.secrets, 'utf8')).not.toContain('custom:aitrace-datasets')
+  })
+})
+
+describe('hintFor: what to look at, from what the server said', () => {
+  const refused = (status: number) => `Server returned an error response (HTTP ${status}: {"code": "UNAUTHORIZED"})`
+
+  it.each([401, 403])('says the key was refused for HTTP %i, when one was given', (status) => {
+    expect(hintFor(refused(status), true)).toContain('refused the key')
+  })
+
+  it('says a key is wanted when HTTP 401 comes back and none was given', () => {
+    expect(hintFor(refused(401), false)).toContain('wants a key')
+  })
+
+  it.each([404, 405])('says there is nothing at that address for HTTP %i', (status) => {
+    expect(hintFor(refused(status), true)).toContain('nothing at that address')
+    expect(hintFor(refused(status), false)).toContain('/api/mcp')
+  })
+
+  it.each([
+    ['Client failed to connect: [Errno 8] nodename nor servname provided, or not known'],
+    ['Server returned an error response'],
+    ['HTTP 500: boom'], // a status that says nothing about the key or the address
+    ['  HTTP 4010 is not a status'],
+    [''],
+  ])('says only what it can, for %j', (reason) => {
+    expect(hintFor(reason, true)).toBe('Check the address and the key.')
+    expect(hintFor(reason, false)).toBe('Check the address.')
   })
 })
 

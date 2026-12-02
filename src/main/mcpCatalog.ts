@@ -100,11 +100,30 @@ async def tools():
     async with Client(transport(), timeout=60) as client:
         return len(await client.list_tools())
 
+# fastmcp reports a refused request only as "Server returned an error response", which says nothing of whether it was the key or the
+# address. Ask once more, plainly, for the status and what the server said (the same address and headers the check already sent).
+async def refused():
+    import httpx
+    headers = {**pairs(spec.get("headers")), "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "puppy-check", "version": "1"}}}
+    async with httpx.AsyncClient(timeout=15, follow_redirects=False) as http:
+        reply = await http.post(spec["url"], json=hello, headers=headers)
+    if reply.status_code < 300:
+        return ""
+    moved = " to " + reply.headers["location"] if reply.status_code < 400 and reply.headers.get("location") else ""
+    return " (HTTP " + str(reply.status_code) + moved + ": " + " ".join(reply.text.split())[:300] + ")"
+
 try:
     emit({"tools": asyncio.run(asyncio.wait_for(tools(), float(sys.argv[1])))})
 except BaseException as error:
     said = log.read_text(errors="replace").strip()
-    emit({"error": said[-800:] if said else (str(error) or type(error).__name__)})
+    reason = said[-800:] if said else (str(error) or type(error).__name__)
+    if not said and not spec.get("command"):
+        try:
+            reason += asyncio.run(asyncio.wait_for(refused(), 20))
+        except BaseException:
+            pass
+    emit({"error": reason})
 finally:
     log.unlink(missing_ok=True)
 `

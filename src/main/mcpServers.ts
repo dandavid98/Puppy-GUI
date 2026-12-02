@@ -103,6 +103,19 @@ export function completeValues(entry: McpCatalogEntry, typed: Record<string, unk
   )
 }
 
+/**
+ * What to look at, from what the server said. A refused request names its status (see CHECK_SCRIPT), and the status says whether
+ * it was the key (401, 403) or the address (404, 405: nothing there). Anything else, or a failure with no status, says only what is certain.
+ */
+export function hintFor(reason: string, hasKey: boolean): string {
+  const status = /\bHTTP (\d{3})\b/.exec(reason)?.[1]
+  if (status === '401' || status === '403') {
+    return hasKey ? 'The server refused the key: check it was copied whole, and is the kind of key it asks for.' : 'The server wants a key: add the one it asks for.'
+  }
+  if (status === '404' || status === '405') return "The server has nothing at that address: check its path (an MCP server's address often ends in /mcp or /api/mcp)."
+  return hasKey ? 'Check the address and the key.' : 'Check the address.'
+}
+
 export interface McpSources {
   market: Marketplace
   catalog: Catalog
@@ -214,7 +227,7 @@ export class McpService extends EventEmitter<{ changed: [McpState] }> {
         `${displayName} did not answer as an MCP server, so it was not added.`,
         key ? reason.split(key).join('***') : reason,
         environment && proxy ? `Tried through the proxy ${proxyName(proxy)}.` : '', // so a failure is not read as the proxy having been skipped
-        key ? 'Check the address and the key.' : 'Check the address.',
+        hintFor(reason, key !== ''),
       ]
       throw new Error(lines.filter(Boolean).join('\n'))
     }

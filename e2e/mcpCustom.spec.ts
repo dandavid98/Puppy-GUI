@@ -41,6 +41,9 @@ test('a key the server refuses: nothing is added, the form stays to be fixed, an
   await form().getByRole('button', { name: 'Add server' }).click()
 
   await expect(form().getByRole('alert')).toContainText('Keyed did not answer as an MCP server, so it was not added.', AGENT)
+  await expect(form().getByRole('alert')).toContainText('HTTP 401') // what the server said, which the library alone would not tell
+  await expect(form().getByRole('alert')).toContainText('invalid key') // in the server's own words
+  await expect(form().getByRole('alert')).toContainText('The server refused the key') // and so what to look at
   await expect(form().getByRole('alert')).not.toContainText(WRONG)
   await expect(form().getByLabel('Name')).toHaveValue('Keyed') // still filled in, to correct
   await expect(yours()).toHaveCount(0)
