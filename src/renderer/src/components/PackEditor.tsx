@@ -61,12 +61,12 @@ export function PackEditor({ initial, mcp, onSave, onCancel }: Props) {
     >
       <div>
         <label htmlFor="pack-name" className={LABEL}>Name</label>
-        <input id="pack-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Seller Insights" className={FIELD} />
+        <input id="pack-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="My pack" className={FIELD} />
         {!initial && pack.id && <p className="mt-1 text-xs text-muted">Its id will be <code>{pack.id}</code>. It cannot be changed later.</p>}
       </div>
       <div>
         <label htmlFor="pack-description" className={LABEL}>What it is for</label>
-        <input id="pack-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Seller sales, GMV and reviews." className={FIELD} />
+        <input id="pack-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this pack helps with." className={FIELD} />
       </div>
       <div>
         <label htmlFor="pack-instructions" className={LABEL}>Instructions</label>
@@ -107,13 +107,13 @@ export function PackEditor({ initial, mcp, onSave, onCancel }: Props) {
           {shortcuts.map((shortcut, index) => (
             <li key={index} className="space-y-1.5 rounded-lg border border-line p-3">
               <div className="flex gap-2">
-                <input aria-label={`Shortcut ${index + 1} name`} value={shortcut.name} onChange={(event) => change(index, { name: event.target.value })} placeholder="seller-snapshot" className={FIELD} />
+                <input aria-label={`Shortcut ${index + 1} name`} value={shortcut.name} onChange={(event) => change(index, { name: event.target.value })} placeholder="summarize" className={FIELD} />
                 <input aria-label={`Shortcut ${index + 1} description`} value={shortcut.description} onChange={(event) => change(index, { description: event.target.value })} placeholder="What it does" className={FIELD} />
                 <button type="button" onClick={() => setShortcuts((now) => now.filter((_, at) => at !== index))} aria-label={`Remove shortcut ${index + 1}`} className="rounded-md p-1.5 text-muted hover:bg-raised hover:text-ink">
                   <Trash2 size={15} aria-hidden />
                 </button>
               </div>
-              <textarea aria-label={`Shortcut ${index + 1} prompt`} value={shortcut.prompt} onChange={(event) => change(index, { prompt: event.target.value })} rows={2} placeholder="Snapshot of seller {input}: ..." className={`${FIELD} resize-y`} />
+              <textarea aria-label={`Shortcut ${index + 1} prompt`} value={shortcut.prompt} onChange={(event) => change(index, { prompt: event.target.value })} rows={2} placeholder="Summarize {input}: ..." className={`${FIELD} resize-y`} />
             </li>
           ))}
         </ul>

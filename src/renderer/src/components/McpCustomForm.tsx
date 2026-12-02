@@ -52,11 +52,11 @@ export function McpCustomForm({ locked, onAdd, onBusy }: Props) {
     <form aria-label="Add your own server" onSubmit={submit} className="space-y-3 rounded-xl border border-line p-4">
       <div>
         <label htmlFor={`${formId}-name`} className="text-sm">Name</label>
-        <input id={`${formId}-name`} name="name" required autoFocus autoComplete="off" disabled={checking} placeholder="AITrace Datasets" className={INPUT} />
+        <input id={`${formId}-name`} name="name" required autoFocus autoComplete="off" disabled={checking} placeholder="My MCP server" className={INPUT} />
       </div>
       <div>
         <label htmlFor={`${formId}-url`} className="text-sm">Address</label>
-        <input id={`${formId}-url`} name="url" required autoComplete="off" spellCheck={false} disabled={checking} placeholder="https://example.walmart.com/api/mcp" className={INPUT} />
+        <input id={`${formId}-url`} name="url" required autoComplete="off" spellCheck={false} disabled={checking} placeholder="https://example.com/api/mcp" className={INPUT} />
         <p className="mt-1 text-xs text-muted">Starts with https://. A server on this Mac can use http://.</p>
       </div>
       <div>
