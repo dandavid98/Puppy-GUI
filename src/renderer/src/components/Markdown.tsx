@@ -3,7 +3,10 @@ import ReactMarkdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { Check, Copy, Eye } from 'lucide-react'
+import { parseChart } from '@shared/chartSpec'
 import { asLocalUrl } from '@shared/preview'
+import { alignNumberColumns } from '../lib/tableAlign'
+import { Chart } from './Chart'
 import { usePreviewActions } from './previewContext'
 import { MESSAGE_ACTION } from './ui/chip'
 
@@ -38,6 +41,11 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const language = /language-(\w+)/.exec(className)?.[1] ?? 'text'
   const source = textOf(children).replace(/\n$/, '')
   const isPage = language === 'html' && /<\w+/.test(source)
+  // A chart block is drawn. While it is still being written it is not JSON yet, so it shows as the code it is; one that is whole but
+  // wrong shows as code too, with what is wrong with it, so nothing Code Puppy wrote ever goes missing.
+  const drawn = language === 'chart' ? parseChart(source) : null
+  if (drawn?.ok) return <Chart chart={drawn.chart} />
+  const problem = drawn && !drawn.ok && !drawn.syntax ? drawn.reason : null
   return (
     <div className="not-prose my-4 overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex items-center justify-between border-b border-line px-3 py-1">
@@ -53,6 +61,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
         </span>
       </div>
       <pre className="selectable overflow-x-auto p-4 font-mono text-[13px] leading-relaxed">{children}</pre>
+      {problem && <p className="border-t border-line px-3 py-2 text-xs text-muted">Could not draw this as a chart: {problem}</p>}
     </div>
   )
 }
@@ -80,15 +89,25 @@ function MessageLink({ href, children }: { href?: string; children?: ReactNode }
   )
 }
 
+/** A table that scrolls sideways inside its own card when it is wider than the chat, and can be scrolled from the keyboard. */
+function ScrollTable({ children }: { children?: ReactNode }) {
+  return (
+    <div role="region" aria-label="Table" tabIndex={0} className="my-4 overflow-x-auto rounded-xl border border-line">
+      <table>{children}</table>
+    </div>
+  )
+}
+
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="prose prose-neutral max-w-none text-[15px] leading-7">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, alignNumberColumns]}
         rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
         components={{
           pre: CodeBlock,
           a: MessageLink,
+          table: ScrollTable,
         }}
       >
         {text}

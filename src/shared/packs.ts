@@ -1,3 +1,5 @@
+import { fitRules } from './presentation'
+
 /**
  * Packs: a team's setup in one piece. The MCP servers its chats get, what its data means and how to work
  * with it (Code Puppy reads that as the chats' rules), questions to start from, and shortcuts like
@@ -69,7 +71,9 @@ export function accessProblem(access: unknown): string | null {
   return AD_GROUP.test(group) ? null : 'An AD group name uses letters, numbers, spaces and these marks: . _ @ -'
 }
 
-/** Code Puppy cuts each AGENTS.md at 10,000 characters; this leaves room for the heading Puppy adds. */
+/** Code Puppy cuts each AGENTS.md at this many characters. */
+export const AGENTS_MD_LIMIT = 10_000
+/** A pack's own instructions: this leaves room for the heading Puppy adds. */
 export const MAX_INSTRUCTIONS = 9_500
 export const PACK_TAG = 'puppy-pack'
 const MARKER = 'puppy-pack:v1'
@@ -125,9 +129,14 @@ export function toPack(value: unknown): Pack | null {
   return packProblems(pack).length ? null : pack
 }
 
-/** What Code Puppy reads as the rules of every chat in the pack. */
+/**
+ * What Code Puppy reads as the rules of every chat in the pack: the pack's own, then how to show data (which is the app's, not the
+ * pack's). The pack's words always come whole; the rules take what room is left, so the end of the file is never what is cut.
+ */
 export function agentsMd(pack: Pack): string {
-  return `# ${pack.name}\n\nYou are working in the ${pack.name} pack: ${pack.description}\n\n${pack.instructions}\n`
+  const own = `# ${pack.name}\n\nYou are working in the ${pack.name} pack: ${pack.description}\n\n${pack.instructions}\n`
+  const rules = fitRules(AGENTS_MD_LIMIT - own.length - 2) // the blank line before them, and the newline after
+  return rules ? `${own}\n${rules}\n` : own
 }
 
 /** The tools a pack's agent has when used on its own in the terminal: Code Puppy's own set. */

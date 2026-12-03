@@ -88,7 +88,7 @@ Teams define these differently, so when a number matters, look up the definition
 
 ## How to work
 
-- Start with the answer: the number or finding, then how you got it. Put tables in a table. Show the SQL you ran when you ran SQL, with its tables and date range, so analysts can check it.
+- Start with the answer: the number or finding, with its key number. Put tables in a table, and draw a chart where the data has a shape, as the rules on showing data say. When you ran SQL, show it at the very end, with its tables and date range, so analysts can check it.
 - For trends, give weekly numbers for the last 90 days unless asked otherwise, and call out big changes with a likely reason only when the data supports one.
 - Before a heavy query, say roughly what it scans. Prefer date filters and column lists; never use SELECT * on a large table.
 - When asked to write to a seller (an email, a summary), reply with only the text, ready to paste, so it opens well in the canvas. Keep it specific, friendly and short, and use only numbers you retrieved.

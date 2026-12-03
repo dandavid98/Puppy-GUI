@@ -23,7 +23,8 @@ import { Organizer } from './organizer'
 import { BUILTIN_PACKS } from './builtinPacks'
 import { CodePuppyPackMarketplace } from './packMarketplace'
 import { PackService } from './packService'
-import { PackStore, packPaths } from './packs'
+import { chatRulesMd } from '@shared/presentation'
+import { PackStore, packPaths, writeRules } from './packs'
 import { allowLocalFraming, handlePreviewProtocol, registerPreviewScheme } from './preview'
 import { denyDevicePermissions } from './sitePermissions'
 import { pythonNextTo } from './codePuppyPython'
@@ -173,6 +174,7 @@ void app.whenReady().then(() => {
   registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, followServers: () => agentEnvironment.follow(), window: () => mainWindow, push: (channel, payload) => mainWindow?.webContents.send(channel, payload) })
   openWindow()
   mkdirSync(chatDir, { recursive: true }) // the home process starts in it
+  writeRules(chatDir, chatRulesMd()) // a plain chat is told how to show data; a pack's chats are, through the pack's own rules
   void agents.home.context().catch(() => undefined) // warm up now; errors reach the UI via status events
   void mcp.sessionServers() // reads the marketplace sign-in now, so the first chat does not wait for it
   quota.start()

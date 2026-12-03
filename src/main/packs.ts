@@ -90,12 +90,7 @@ export class PackStore {
     const pack = this.get(id)
     if (!pack) throw new Error('That pack is no longer on this Mac.')
     const folder = join(this.paths.folders, id)
-    const rules = join(folder, '.code_puppy', 'AGENTS.md')
-    const text = agentsMd(pack)
-    if (readText(rules) !== text) {
-      mkdirSync(join(folder, '.code_puppy'), { recursive: true })
-      writeFileSync(rules, text)
-    }
+    writeRules(folder, agentsMd(pack))
     return folder
   }
 
@@ -110,6 +105,14 @@ export class PackStore {
       return [] // no agents folder yet
     }
   }
+}
+
+/** Put `text` where Code Puppy reads the rules of a chat run in `folder` (when each chat starts), writing only when it has changed. */
+export function writeRules(folder: string, text: string): void {
+  const rules = join(folder, '.code_puppy', 'AGENTS.md')
+  if (readText(rules) === text) return
+  mkdirSync(join(folder, '.code_puppy'), { recursive: true })
+  writeFileSync(rules, text)
 }
 
 function readText(path: string): string | null {

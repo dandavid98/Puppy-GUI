@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { accessProblem, agentsMd, expandShortcut, fromAgent, MAX_INSTRUCTIONS, packProblems, slug, toAgent, toPack, type Pack } from './packs'
+import { PRESENTATION_COMPACT, PRESENTATION_RULES } from './presentation'
+import { AGENTS_MD_LIMIT, accessProblem, agentsMd, expandShortcut, fromAgent, MAX_INSTRUCTIONS, packProblems, slug, toAgent, toPack, type Pack } from './packs'
 
 const pack: Pack = {
   id: 'seller-insights',
@@ -64,9 +65,31 @@ describe('toAgent / fromAgent', () => {
   })
 })
 
+describe('agentsMd and the size Code Puppy reads', () => {
+  const sized = (length: number): Pack => ({ ...pack, instructions: 'x'.repeat(length) })
+
+  it('never goes over what Code Puppy reads, whatever the pack, and keeps the pack whole', () => {
+    for (const length of [0, 100, 5000, 7000, 7800, 8000, 8900, MAX_INSTRUCTIONS]) {
+      const text = agentsMd(sized(length))
+      expect(text.length, `${length} characters of instructions`).toBeLessThanOrEqual(AGENTS_MD_LIMIT)
+      expect(text).toContain('x'.repeat(length)) // the pack's own words are never the ones that give way
+    }
+  })
+
+  it('tells a pack with room the whole of it, one with a little room the short form, and one with none nothing', () => {
+    expect(agentsMd(sized(1000))).toContain(PRESENTATION_RULES)
+    const tight = agentsMd(sized(8000))
+    expect(tight).toContain(PRESENTATION_COMPACT)
+    expect(tight).not.toContain(PRESENTATION_RULES)
+    expect(agentsMd(sized(MAX_INSTRUCTIONS))).not.toContain('## Showing data')
+  })
+})
+
 describe('agentsMd', () => {
   it('heads the instructions with what the pack is', () => {
-    expect(agentsMd(pack)).toBe(`# Seller Insights\n\nYou are working in the Seller Insights pack: Seller sales, GMV and reviews.\n\n${pack.instructions}\n`)
+    expect(agentsMd(pack)).toBe(
+      `# Seller Insights\n\nYou are working in the Seller Insights pack: Seller sales, GMV and reviews.\n\n${pack.instructions}\n\n${PRESENTATION_RULES}\n`,
+    )
   })
 })
 

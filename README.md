@@ -161,3 +161,11 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   `127.0.0.1` to NO_PROXY itself every time it starts, so those are never proxied (`staysDirect`); and httpx writes an IPv6 address into a
   proxied plain-http request without its brackets. So no test can have a working server behind a proxy: `e2e/mcpProxy.spec.ts` checks who
   asked the proxy for what, and `PUPPY_DESKTOP_PROXY_ROUTES` (JSON, host to route) stands in for the system's rules.
+- **Tables and charts in the chat** (`src/shared/chartSpec.ts`, `presentation.ts`, `components/Chart.tsx`, `chartShapes.tsx`, `lib/tableAlign.ts`).
+  A fenced block whose language is `chart`, holding JSON (`type` bar/hbar/line/pie, `title`, `unit`, `labels`, `series`), is drawn as SVG in the
+  chat's own colours, with a text description for screen readers and a "Show data" table; no chart library. A block that is still being
+  written, or is whole but wrong, stays visible as code (with the reason when it is whole). Markdown tables scroll sideways in their own card and
+  number columns line up on the right. The model is *asked* to write this (a short answer, a table, a chart where the numbers have a shape) by
+  `PRESENTATION_RULES`, which `agentsMd` adds to every pack's AGENTS.md and `writeRules` puts in the plain-chat folder. They take only the room
+  Code Puppy's 10,000-character cut leaves (`fitRules`: all, a short form, or none), so the pack's own words are never what is cut. The
+  example in the rules is parsed by a test, so the rules and the renderer cannot drift apart. Whether a model follows them is its choice.

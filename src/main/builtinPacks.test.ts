@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { fromAgent, MAX_INSTRUCTIONS, packProblems, toAgent } from '@shared/packs'
+import { AGENTS_MD_LIMIT, agentsMd, fromAgent, MAX_INSTRUCTIONS, packProblems, toAgent } from '@shared/packs'
 import { BUILTIN_PACKS } from './builtinPacks'
 
 describe('built-in packs', () => {
   it.each(BUILTIN_PACKS.map((pack) => [pack.id, pack] as const))('%s is a valid pack that survives being published', (_id, pack) => {
     expect(packProblems(pack)).toEqual([])
     expect(fromAgent(toAgent(pack))).toEqual(pack)
+  })
+
+  it.each(BUILTIN_PACKS.map((pack) => [pack.id, pack] as const))('%s: its chats are told how to show data, and all of it fits in what Code Puppy reads', (_id, pack) => {
+    const rules = agentsMd(pack)
+    expect(rules.length).toBeLessThanOrEqual(AGENTS_MD_LIMIT)
+    expect(rules).toContain('## Showing data')
+    expect(rules).toContain(pack.instructions)
   })
 
   it('have distinct ids', () => {

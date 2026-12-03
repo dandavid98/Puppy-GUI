@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { toAgent, type Pack } from '@shared/packs'
-import { PackStore, packPaths } from './packs'
+import { PackStore, packPaths, writeRules } from './packs'
 
 const pack = (id: string, overrides: Partial<Pack> = {}): Pack => ({
   id,
@@ -73,12 +73,22 @@ describe('PackStore', () => {
     expect(JSON.parse(readFileSync(join(paths.agents, 'mine.json'), 'utf8'))).toEqual(toAgent(pack('mine')))
   })
 
+  it('puts rules where Code Puppy reads them, and brings an old file up to date', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'puppy-rules-'))
+    const read = () => readFileSync(join(folder, '.code_puppy', 'AGENTS.md'), 'utf8')
+    writeRules(folder, 'First.')
+    expect(read()).toBe('First.')
+    writeRules(folder, 'Second.')
+    expect(read()).toBe('Second.')
+  })
+
   it("keeps each pack's chat folder with its AGENTS.md up to date", () => {
     const { store, paths } = setup([pack('sellers')])
     const folder = store.folder('sellers')
     expect(folder).toBe(join(paths.folders, 'sellers'))
     const rules = () => readFileSync(join(folder, '.code_puppy', 'AGENTS.md'), 'utf8')
     expect(rules()).toContain('How sellers works.')
+    expect(rules()).toContain('```chart') // and how to show data: every pack's chats are told, whoever wrote the pack
     store.save(pack('sellers', { instructions: 'New rules.' }))
     store.folder('sellers')
     expect(rules()).toContain('New rules.')
