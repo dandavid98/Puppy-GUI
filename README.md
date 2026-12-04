@@ -180,3 +180,12 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   window, 45 s, at most once an hour, checked every 15 min and on wake); the Renew button tries with the window, which shows only if signing
   in takes more than 3 s. Whether a quiet try works depends on the site: one that signs in again by itself through Walmart's single sign-on
   renews unseen; one that waits for a click needs the button.
+- **Any file can be dropped in** (`lib/attachments.ts`, `main/promptBlocks.ts`, `main/attachedFiles.ts`, `shared/fileKinds.ts`). Code Puppy's ACP layer
+  (`plugins/acp/content.py`) can take only text and images: a workbook or deck sent as a resource arrives as the words "binary resource". So
+  images and small text still go in the message, and every other file (spreadsheet, deck, PDF, a text file over 512 KB) is **not sent**: it
+  becomes a `file` attachment holding its real path (`webUtils.getPathForFile`, reached through `pathOf` and `FilePathContext`; a plain `File`
+  cannot say where it is), and `promptBlocks` tells the model where it is, before the question (editing a message finds it by what was typed,
+  so the typed text stays last). Code Puppy then opens it with its own tools, as in the terminal; Puppy does no parsing. Code Puppy's own
+  Python has no Office libraries, so how it reads a file is its choice (it managed workbooks and decks in testing, by unzipping or system
+  Python). A path can go stale: `workspace.prompt` names a file that has been moved or deleted before sending. A pasted file has no path and
+  is turned away with that explanation. `e2e/fixtures` holds a real workbook and deck with facts only found by opening them.

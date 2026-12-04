@@ -21,16 +21,19 @@ const TEXT_EXTENSIONS = new Set([
 
 export type FileKind = Attachment['kind']
 
-/** Decide how to send a file, or explain (in plain words) why we can't. */
+/**
+ * Decide how to send a file, or explain (in plain words) why we can't. Images and small text go in the message; anything else
+ * (a workbook, a deck, a PDF, a text file too big to paste) is not sent but kept where it is, for Code Puppy to open from disk.
+ */
 export function classify(name: string, mimeType: string, size: number): { kind: FileKind } | { error: string } {
   const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
   if (IMAGE_TYPES.includes(mimeType)) {
     return size <= MAX_IMAGE_BYTES ? { kind: 'image' } : { error: `${name} is over ${MAX_IMAGE_BYTES / MB} MB.` }
   }
   if (mimeType.startsWith('text/') || mimeType === 'application/json' || TEXT_EXTENSIONS.has(extension)) {
-    return size <= MAX_TEXT_BYTES ? { kind: 'text' } : { error: `${name} is over 512 KB.` }
+    return { kind: size <= MAX_TEXT_BYTES ? 'text' : 'file' }
   }
-  return { error: `${name} can't be attached. Images and text or code files only.` }
+  return { kind: 'file' }
 }
 
 /** An accepted image too big to send as it is. */
@@ -109,13 +112,18 @@ function base64(file: Blob): Promise<string> {
 }
 
 /**
- * Read a dropped, pasted or picked file into an attachment (browser APIs only). Images that
- * are already small go through untouched; big ones are shrunk and `note` says so.
+ * Read a dropped, pasted or picked file into an attachment. Images that are already small go through untouched; big ones are
+ * shrunk and `note` says so. A file that is to stay where it is is not read at all: `pathOf` (only the app can tell) says where.
  */
-export async function readAttachment(file: File): Promise<{ attachment: Attachment; note?: string }> {
+export async function readAttachment(file: File, pathOf: (file: File) => string): Promise<{ attachment: Attachment; note?: string }> {
   const verdict = classify(file.name, file.type, file.size)
   if ('error' in verdict) throw new Error(verdict.error)
-  const name = file.name || 'pasted-image.png'
+  const name = file.name || (verdict.kind === 'image' ? 'pasted-image.png' : 'pasted-file')
+  if (verdict.kind === 'file') {
+    const path = pathOf(file)
+    if (!path) throw new Error(`${name} can't be attached from here: Puppy needs to know where it is on this Mac. Drag it in from Finder, or use the paperclip.`)
+    return { attachment: { kind: 'file', name, mimeType: file.type, path, size: file.size } }
+  }
   if (verdict.kind === 'text') {
     return { attachment: { kind: 'text', name, mimeType: file.type || 'text/plain', text: await file.text() } }
   }

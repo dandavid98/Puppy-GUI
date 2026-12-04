@@ -7,6 +7,7 @@ import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
 import type { PermissionLevel } from '@shared/permissions'
 import { cleanTitle, titleFrom, titlePrompt, titleSource } from '@shared/titles'
 import { estimateContext, readTurnUsage } from './context'
+import { missingFiles, missingMessage } from './attachedFiles'
 import { editSavedHistory, isHistoryEdit } from './history'
 import type { AgentPool } from './acp/agentPool'
 import { ChatModels, type SetOption } from './chatModels'
@@ -251,6 +252,8 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
   }
 
   async prompt(sessionId: string, text: string, attachments: Attachment[] = []): Promise<TurnResult> {
+    const gone = missingFiles(attachments)
+    if (gone.length) throw new Error(missingMessage(gone))
     const meta = this.index.get(sessionId)
     const firstTurn = meta !== undefined && meta.title === null
     const source = titleSource(text, attachments)

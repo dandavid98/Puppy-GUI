@@ -7,6 +7,7 @@ import { matchCommands } from '../lib/commands'
 import { folderName, prettyPath } from '../lib/format'
 import { previewOf } from '../state/thread'
 import { AttachmentChips } from './AttachmentChips'
+import { usePathOf } from './filePathContext'
 import { CHIP, CHIP_ICON, ICON_CHIP } from './ui/chip'
 import { commandOptionId, SlashMenu } from './SlashMenu'
 
@@ -34,6 +35,7 @@ export function Composer(props: Props) {
   const textarea = useRef<HTMLTextAreaElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const listId = useId()
+  const pathOf = usePathOf()
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [fileError, setFileError] = useState<string | null>(null)
   /** Good news about a file (it was shrunk), or "working on it" while that happens. */
@@ -69,7 +71,7 @@ export function Composer(props: Props) {
   const addFiles = async (files: File[]) => {
     setFileError(null)
     setFileNote(files.some(needsShrinking) ? 'Preparing your image...' : null)
-    const results = await Promise.allSettled(files.map(readAttachment))
+    const results = await Promise.allSettled(files.map((file) => readAttachment(file, pathOf)))
     const read = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
     const failed = results.flatMap((result) => (result.status === 'rejected' ? [String(result.reason?.message ?? result.reason)] : []))
     setAttachments((current) => [...current, ...read.map(({ attachment }) => attachment)])

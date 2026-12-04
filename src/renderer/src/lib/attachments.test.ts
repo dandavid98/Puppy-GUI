@@ -7,6 +7,7 @@ import {
   MAX_IMAGE_EDGE,
   MAX_TEXT_BYTES,
   needsShrinking,
+  readAttachment,
   SEND_IMAGE_BYTES,
   shrinkNote,
   withExtensionFor,
@@ -29,13 +30,58 @@ describe('classify', () => {
     expect(classify('notes.txt', 'text/plain', 10)).toEqual({ kind: 'text' })
     expect(classify('app.tsx', '', 10)).toEqual({ kind: 'text' })
     expect(classify('data.json', 'application/json', 10)).toEqual({ kind: 'text' })
-    expect(classify('huge.log', 'text/plain', MAX_TEXT_BYTES + 1)).toHaveProperty('error')
   })
 
-  it('rejects binaries with a plain-language reason', () => {
-    expect(classify('report.pdf', 'application/pdf', 10)).toEqual({
-      error: "report.pdf can't be attached. Images and text or code files only.",
-    })
+  it('leaves anything else to be opened from where it is: a workbook, a deck, a PDF, an archive, a type nobody has heard of', () => {
+    expect(classify('report.pdf', 'application/pdf', 10)).toEqual({ kind: 'file' })
+    expect(classify('Q3.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 2 * MB)).toEqual({ kind: 'file' })
+    expect(classify('deck.pptx', '', 300 * MB)).toEqual({ kind: 'file' }) // nothing is read in, so size is no limit
+    expect(classify('bundle.zip', 'application/zip', 10)).toEqual({ kind: 'file' })
+    expect(classify('mystery.xyz', '', 0)).toEqual({ kind: 'file' })
+    expect(classify('photo.heic', 'image/heic', 10)).toEqual({ kind: 'file' }) // an image type the model cannot be sent
+  })
+
+  it('opens a text file too big to paste in from where it is, rather than turning it away', () => {
+    expect(classify('huge.log', 'text/plain', MAX_TEXT_BYTES + 1)).toEqual({ kind: 'file' })
+    expect(classify('big.csv', 'text/csv', 40 * MB)).toEqual({ kind: 'file' })
+  })
+})
+
+describe('readAttachment', () => {
+  const sheet = () => new File([new Uint8Array(2048)], 'Q3 sales.xlsx', { type: 'application/vnd.ms-excel' })
+
+  it('keeps a workbook where it is: its place on this Mac, its name, type and size, and none of its contents', async () => {
+    const { attachment, note } = await readAttachment(sheet(), () => '/Users/me/Documents/Q3 sales.xlsx')
+    expect(attachment).toEqual({ kind: 'file', name: 'Q3 sales.xlsx', mimeType: 'application/vnd.ms-excel', path: '/Users/me/Documents/Q3 sales.xlsx', size: 2048 })
+    expect(note).toBeUndefined()
+  })
+
+  it('asks the file where it lives, not the other way round (a file knows its place only to the app)', async () => {
+    const asked: File[] = []
+    const file = sheet()
+    await readAttachment(file, (given) => (asked.push(given), '/x/y.xlsx'))
+    expect(asked).toEqual([file])
+  })
+
+  it('still reads a small text file in, and does not need to know where it is', async () => {
+    const file = new File(['a,b\n1,2'], 'tiny.csv', { type: 'text/csv' })
+    const { attachment } = await readAttachment(file, () => '')
+    expect(attachment).toEqual({ kind: 'text', name: 'tiny.csv', mimeType: 'text/csv', text: 'a,b\n1,2' })
+  })
+
+  it('opens a big text file from where it is', async () => {
+    const big = new File([new Uint8Array(MAX_TEXT_BYTES + 1)], 'huge.log', { type: 'text/plain' })
+    const { attachment } = await readAttachment(big, () => '/var/log/huge.log')
+    expect(attachment).toMatchObject({ kind: 'file', name: 'huge.log', path: '/var/log/huge.log', size: MAX_TEXT_BYTES + 1 })
+  })
+
+  it('says so in plain words when it cannot tell where a file is (a pasted one has no place)', async () => {
+    await expect(readAttachment(sheet(), () => '')).rejects.toThrow(/Q3 sales\.xlsx.*where it is.*drag it in|paperclip/i)
+  })
+
+  it('still refuses an image too big to shrink', async () => {
+    const huge = { name: 'huge.jpg', type: 'image/jpeg', size: MAX_IMAGE_BYTES + 1 } as File
+    await expect(readAttachment(huge, () => '/x')).rejects.toThrow('huge.jpg is over 30 MB.')
   })
 })
 

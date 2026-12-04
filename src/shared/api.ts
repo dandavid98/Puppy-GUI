@@ -260,6 +260,8 @@ export interface AppInfo {
 export type Attachment =
   | { kind: 'image'; name: string; mimeType: string; data: string /* base64 */ }
   | { kind: 'text'; name: string; mimeType: string; text: string }
+  /** Anything else (a workbook, a deck, a PDF): not sent, only where it is, so Code Puppy opens it from disk with its own tools. */
+  | { kind: 'file'; name: string; mimeType: string; path: string; size: number }
 
 export type AgentStatus =
   | { state: 'starting' }
@@ -352,6 +354,8 @@ export interface PuppyApi {
   listSessions(): Promise<SessionSummary[]>
   /** `packId` starts a chat in a pack (see @shared/packs): its rules and servers, and no others'. */
   newSession(kind: WorkspaceKind, cwd?: string, packId?: string, agent?: string): Promise<OpenedSession>
+  /** Where a file the person dropped in lives on this Mac; '' when it has no place (one pasted in). Only the app can tell: a File does not. */
+  pathOf(file: File): string
   loadSession(sessionId: string, cwd: string): Promise<OpenedSession>
   /**
    * Rewrite an idle chat's saved history (Code Puppy really remembers the change). Rejects, changing nothing,

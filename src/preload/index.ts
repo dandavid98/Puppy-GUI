@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { Invoke, Push, type PuppyApi, type Unsubscribe } from '@shared/api'
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): Unsubscribe {
@@ -20,6 +20,7 @@ const api: PuppyApi = {
   updateSettings: (patch) => ipcRenderer.invoke(Invoke.updateSettings, patch),
   listSessions: () => ipcRenderer.invoke(Invoke.listSessions),
   newSession: (kind, cwd, packId, agent) => ipcRenderer.invoke(Invoke.newSession, kind, cwd, packId, agent),
+  pathOf: (file) => webUtils.getPathForFile(file),
   loadSession: (sessionId, cwd) => ipcRenderer.invoke(Invoke.loadSession, sessionId, cwd),
   editHistory: (sessionId, edit) => ipcRenderer.invoke(Invoke.editHistory, sessionId, edit),
   setPermissionLevel: (sessionId, level) => ipcRenderer.invoke(Invoke.setPermissionLevel, sessionId, level),

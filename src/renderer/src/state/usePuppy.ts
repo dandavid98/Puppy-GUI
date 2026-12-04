@@ -305,6 +305,8 @@ export function usePuppy() {
         loadMcp() // the pack editor offers the servers on this Mac, which are otherwise only read when the MCP page is opened
       },
       startPackChat: (packId: string) => dispatch({ type: 'startInPack', packId }),
+      /** Where a file dropped into the box lives on this Mac, for those that are opened from there rather than sent. */
+      pathOf: (file: File) => api.pathOf(file),
       // The Packs page shows its own errors, next to what failed.
       savePack: async (pack: Pack) => dispatch({ type: 'packs', packs: await api.savePack(pack) }),
       removePack: async (id: string) => dispatch({ type: 'packs', packs: await api.removePack(id) }),

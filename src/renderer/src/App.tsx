@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Banners, TopBar } from './components/TopBar'
 import { Home } from './components/Home'
 import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
+import { FilePathContext } from './components/filePathContext'
 import { PreviewContext } from './components/previewContext'
 import { PreviewPanel } from './components/PreviewPanel'
 import { AgentsView } from './components/AgentsView'
@@ -193,6 +194,7 @@ export function App() {
 
   return (
     <PreviewContext.Provider value={previewActions}>
+    <FilePathContext.Provider value={actions.pathOf}>
     <div className="flex h-full">
       {sidebarOpen && (
         <div className="relative flex shrink-0">
@@ -269,6 +271,7 @@ export function App() {
         )
       )}
     </div>
+    </FilePathContext.Provider>
     </PreviewContext.Provider>
   )
 }

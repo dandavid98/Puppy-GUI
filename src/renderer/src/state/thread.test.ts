@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
-import { addUserMessage, applyUpdate, type ThreadItem } from './thread'
+import { addUserMessage, applyUpdate, previewOf, type ThreadItem } from './thread'
 
 const text = (sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk' | 'user_message_chunk', value: string) =>
   ({ sessionUpdate, content: { type: 'text', text: value } }) as SessionUpdate
@@ -48,5 +48,20 @@ describe('applyUpdate', () => {
     const items = addUserMessage([], 'hi')
     const update = { sessionUpdate: 'available_commands_update', availableCommands: [] } as SessionUpdate
     expect(applyUpdate(items, update)).toBe(items)
+  })
+})
+
+describe('previewOf: how an attachment looks as a chip', () => {
+  it('shows a file that stays where it is by its name, and says what it is and how big', () => {
+    expect(previewOf({ kind: 'file', name: 'Q3 sales.xlsx', mimeType: '', path: '/Users/me/Q3 sales.xlsx', size: 1_258_291 })).toEqual({
+      name: 'Q3 sales.xlsx',
+      kind: 'file',
+      detail: 'Excel workbook · 1.2 MB',
+    })
+  })
+
+  it('shows pasted text by its name alone, and an image by its picture', () => {
+    expect(previewOf({ kind: 'text', name: 'a.txt', mimeType: 'text/plain', text: 'x' })).toEqual({ name: 'a.txt', kind: 'text' })
+    expect(previewOf({ kind: 'image', name: 'a.png', mimeType: 'image/png', data: 'AAAA' })).toEqual({ name: 'a.png', kind: 'image', src: 'data:image/png;base64,AAAA' })
   })
 })

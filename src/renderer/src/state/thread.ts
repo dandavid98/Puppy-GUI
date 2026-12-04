@@ -1,5 +1,6 @@
 import type { ContentBlock, SessionUpdate, ToolCall, ToolCallContent } from '@agentclientprotocol/sdk'
 import type { Attachment } from '@shared/api'
+import { fileLabel, formatSize } from '@shared/fileKinds'
 
 export type ToolCallView = Pick<ToolCall, 'toolCallId' | 'title' | 'kind' | 'status' | 'rawInput' | 'rawOutput' | 'locations'> & {
   content: ToolCallContent[]
@@ -10,6 +11,8 @@ export interface AttachmentPreview {
   name: string
   kind: Attachment['kind']
   src?: string
+  /** A line under the name: what a file is and how big. */
+  detail?: string
 }
 
 export type ThreadItem =
@@ -64,9 +67,9 @@ export function applyUpdate(items: ThreadItem[], update: SessionUpdate): ThreadI
 }
 
 export function previewOf(file: Attachment): AttachmentPreview {
-  return file.kind === 'image'
-    ? { name: file.name, kind: 'image', src: `data:${file.mimeType};base64,${file.data}` }
-    : { name: file.name, kind: 'text' }
+  if (file.kind === 'image') return { name: file.name, kind: 'image', src: `data:${file.mimeType};base64,${file.data}` }
+  if (file.kind === 'file') return { name: file.name, kind: 'file', detail: `${fileLabel(file.name)} · ${formatSize(file.size)}` }
+  return { name: file.name, kind: 'text' }
 }
 
 export function addUserMessage(items: ThreadItem[], text: string, attachments: Attachment[] = []): ThreadItem[] {
