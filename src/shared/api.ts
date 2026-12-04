@@ -161,8 +161,8 @@ export interface ConnectionInfo {
   /** Milliseconds since the epoch; null when it does not expire or the end is unknown. */
   expiresAt: number | null
   note: string | null
-  /** How to get a new one. `signIn`: Puppy can start it (the Walmart sign-in). */
-  renew: { steps: string; url: string | null; signIn: boolean } | null
+  /** How to get a new one. `signIn`: Puppy can start it (the Walmart sign-in). `auto`: Puppy fetches a new token from the renewal page itself and saves it. */
+  renew: { steps: string; url: string | null; signIn: boolean; auto: boolean } | null
 }
 
 /** A line of a token file, by name only: its value never leaves the main process. */
@@ -187,7 +187,20 @@ export interface ConnectionFileSuggestion {
 /** How an added connection's token ends. */
 export type ConnectionExpiry = { kind: 'token' } | { kind: 'days'; days: number } | { kind: 'none' }
 
-/** A token that lives in a file of `NAME=value` lines (a `.env` file). Puppy only reads it, and only to show whose it is and when it ends. */
+/**
+ * Where the renewal page keeps its login token in the browser: a local storage key, and the path to the token
+ * inside that key's JSON (`state.token`), or `''` when the key holds the bare token.
+ */
+export interface ConnectionCapture {
+  storageKey: string
+  tokenPath: string
+}
+
+/**
+ * A token that lives in a file of `NAME=value` lines (a `.env` file). Puppy reads it to show whose it is and
+ * when it ends. With `capture`, Puppy also renews it: it opens the renewal page in its own window, takes the
+ * new token from there and writes it (and whose it is) into the file. Nothing else in the file changes.
+ */
 export interface ConnectionDraft {
   name: string
   file: string
@@ -196,6 +209,7 @@ export interface ConnectionDraft {
   expiry: ConnectionExpiry
   renewUrl: string
   renewSteps: string
+  capture?: ConnectionCapture | null
 }
 
 /** Whether Walmart's network (VPN or Eagle WiFi) is reachable. Code Puppy cannot work without it. */
@@ -402,6 +416,8 @@ export interface PuppyApi {
   previewConnection(draft: ConnectionDraft): Promise<ConnectionInfo | null>
   /** Opens the connection's renewal page in the browser. */
   openConnectionRenewal(id: string): Promise<void>
+  /** Gets a new token from the renewal page in Puppy's own window (sign in there if it asks) and saves it. */
+  renewConnection(id: string): Promise<ConnectionInfo[]>
   listPacks(): Promise<InstalledPack[]>
   /** Save (or change) a pack; resolves to every pack afterwards, like the other pack calls. */
   savePack(pack: Pack): Promise<InstalledPack[]>
@@ -431,7 +447,7 @@ export interface PuppyApi {
 }
 
 /** Request/response channels (ipcRenderer.invoke ⇄ ipcMain.handle). */
-/** Everything the Connections list does: handed to the page as one piece rather than eight. */
+/** Everything the Connections list does: handed to the page as one piece rather than nine. */
 export type ConnectionActions = Pick<
   PuppyApi,
   | 'listConnections'
@@ -442,6 +458,7 @@ export type ConnectionActions = Pick<
   | 'inspectConnectionFile'
   | 'previewConnection'
   | 'openConnectionRenewal'
+  | 'renewConnection'
 >
 
 export const Invoke = {
@@ -498,6 +515,7 @@ export const Invoke = {
   findConnectionFiles: 'connections:find-files',
   previewConnection: 'connections:preview',
   openConnectionRenewal: 'connections:open-renewal',
+  renewConnection: 'connections:renew',
   listMcpCatalog: 'mcp:catalog',
   listPacks: 'packs:list',
   savePack: 'packs:save',

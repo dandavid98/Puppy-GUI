@@ -50,13 +50,17 @@ export function ConnectionForm({ actions, onDone }: Props) {
   const [days, setDays] = useState('7')
   const [renewUrl, setRenewUrl] = useState('')
   const [renewSteps, setRenewSteps] = useState('')
+  const [renewsItself, setRenewsItself] = useState(false)
+  const [storageKey, setStorageKey] = useState('')
+  const [tokenPath, setTokenPath] = useState('')
   const [shown, setShown] = useState<ConnectionInfo | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const selfExpiring = (variable: string) => variables?.find((candidate) => candidate.name === variable)?.selfExpiring === true
   const expiry: ConnectionExpiry | null = kind === 'days' ? { kind, days: Number(days) } : kind ? { kind } : null
-  const draft: ConnectionDraft | null = expiry && tokenVariable ? { name, file, tokenVariable, accountVariable, expiry, renewUrl, renewSteps } : null
+  const capture = renewsItself && kind === 'token' ? { storageKey, tokenPath } : null
+  const draft: ConnectionDraft | null = expiry && tokenVariable ? { name, file, tokenVariable, accountVariable, expiry, renewUrl, renewSteps, capture } : null
 
   // Look at the file shortly after its path stops changing, and offer what is in it.
   useEffect(() => {
@@ -112,7 +116,7 @@ export function ConnectionForm({ actions, onDone }: Props) {
   return (
     <form aria-label="Add a connection" onSubmit={submit} className="mt-4 space-y-4 rounded-xl border border-line p-4">
       <p className="text-sm text-muted">
-        Show a token that lives in a file on this Mac, and when it expires. Puppy only reads the file, and only the names of its lines.
+        Show a token that lives in a file on this Mac, and when it expires. Puppy reads the file and shows only the names of its lines. It writes to the file only if you let it renew the token itself.
       </p>
 
       <FileSuggestions find={actions.findConnectionFiles} selected={file} onPick={setFile} />
@@ -211,6 +215,27 @@ export function ConnectionForm({ actions, onDone }: Props) {
               <Field label="How to renew it" htmlFor={`${id}-steps`} hint="Shown when the token is close to ending or has ended.">
                 <textarea id={`${id}-steps`} value={renewSteps} onChange={(event) => setRenewSteps(event.target.value)} rows={4} maxLength={2000} spellCheck={false} className={`${INPUT} font-mono text-xs`} />
               </Field>
+              <div>
+                <label className={`flex items-center gap-2 text-sm ${kind === 'token' ? '' : 'text-muted'}`}>
+                  <input type="checkbox" checked={renewsItself && kind === 'token'} disabled={kind !== 'token'} onChange={(event) => setRenewsItself(event.target.checked)} />
+                  Let Puppy renew it itself
+                </label>
+                <p className="text-xs text-muted">
+                  {kind === 'token'
+                    ? 'Puppy opens the page above in its own window, takes the new token from the page and writes it into this file. Sign in there the first time; after that it usually renews without asking.'
+                    : 'Only for a token that says when it ends.'}
+                </p>
+              </div>
+              {renewsItself && kind === 'token' && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Local storage key" htmlFor={`${id}-storage`} hint="Where the page keeps its login.">
+                    <input id={`${id}-storage`} value={storageKey} onChange={(event) => setStorageKey(event.target.value)} placeholder="auth-storage" autoComplete="off" spellCheck={false} className={INPUT} />
+                  </Field>
+                  <Field label="Path to the token (optional)" htmlFor={`${id}-path`} hint="Inside that key's JSON. Empty when it holds the bare token.">
+                    <input id={`${id}-path`} value={tokenPath} onChange={(event) => setTokenPath(event.target.value)} placeholder="state.token" autoComplete="off" spellCheck={false} className={INPUT} />
+                  </Field>
+                </div>
+              )}
             </div>
           </details>
 

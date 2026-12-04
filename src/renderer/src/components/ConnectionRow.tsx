@@ -39,6 +39,9 @@ export function ConnectionRow({ connection, now, open, waiting, onRenew, onReche
   const { Icon, tone } = LOOK[health]
   const renew = connection.renew
   const needsRenewal = health === 'soon' || health === 'expired' || health === 'off'
+  // One that renews itself can be renewed any time: the first sign-in in Puppy's window need not wait for the last day.
+  const offerRenewal = !!renew && !waiting && (needsRenewal || renew.auto)
+  const waitingFor = renew?.auto ? 'Getting a new token... sign in if Puppy opens a window.' : 'Waiting for you to finish in Chrome...'
 
   return (
     <li className="py-3 first:pt-0 last:pb-0">
@@ -49,13 +52,14 @@ export function ConnectionRow({ connection, now, open, waiting, onRenew, onReche
             <h3 className="text-sm font-medium">{connection.name}</h3>
             {connection.account && <span className="text-xs text-muted">{connection.account}</span>}
           </div>
-          <p className={`text-sm ${tone}`}>{waiting ? 'Waiting for you to finish in Chrome...' : statusLine(connection, now)}</p>
+          <p className={`text-sm ${tone}`}>{waiting ? waitingFor : statusLine(connection, now)}</p>
           {connection.note && <p className="text-xs text-muted">{connection.note}</p>}
+          {renew?.auto && !waiting && <p className="text-xs text-muted">Puppy renews this itself in its last day.</p>}
         </div>
-        {renew && needsRenewal && !waiting && (
-          <button type="button" onClick={onRenew} aria-expanded={renew.signIn ? undefined : open} aria-label={`${renew.signIn ? 'Sign in for' : 'Renew'} ${connection.name}`} className={BUTTON}>
+        {renew && offerRenewal && (
+          <button type="button" onClick={onRenew} aria-expanded={renew.signIn || renew.auto ? undefined : open} aria-label={`${renew.signIn ? 'Sign in for' : 'Renew'} ${connection.name}`} className={BUTTON}>
             {renew.signIn ? <LogIn size={14} aria-hidden /> : <RefreshCw size={14} aria-hidden />}
-            {renew.signIn ? 'Sign in' : 'Renew'}
+            {renew.signIn ? 'Sign in' : renew.auto && !needsRenewal ? 'Renew now' : 'Renew'}
           </button>
         )}
         {connection.removable && (

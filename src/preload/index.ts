@@ -68,6 +68,7 @@ const api: PuppyApi = {
   inspectConnectionFile: (file) => ipcRenderer.invoke(Invoke.inspectConnectionFile, file),
   previewConnection: (draft) => ipcRenderer.invoke(Invoke.previewConnection, draft),
   openConnectionRenewal: (id) => ipcRenderer.invoke(Invoke.openConnectionRenewal, id),
+  renewConnection: (id) => ipcRenderer.invoke(Invoke.renewConnection, id),
   addMcpCatalogServer: (id, values) => ipcRenderer.invoke(Invoke.addMcpCatalogServer, id, values),
   addCustomMcpServer: (draft) => ipcRenderer.invoke(Invoke.addCustomMcpServer, draft),
   onMcpState: (listener) => subscribe(Push.mcpState, listener),

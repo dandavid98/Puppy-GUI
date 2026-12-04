@@ -169,3 +169,14 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   `PRESENTATION_RULES`, which `agentsMd` adds to every pack's AGENTS.md and `writeRules` puts in the plain-chat folder. They take only the room
   Code Puppy's 10,000-character cut leaves (`fitRules`: all, a short form, or none), so the pack's own words are never what is cut. The
   example in the rules is parsed by a test, so the rules and the renderer cannot drift apart. Whether a model follows them is its choice.
+- **Tokens that renew themselves** (`src/main/tokenRenewal.ts`, `renewalWindow.ts`, `connections.ts`). A connection can name where its renewal
+  page keeps the login token in the browser (a local storage key, plus a path into its JSON, e.g. ProductWatch's `auth-storage` / `state.token`).
+  Puppy then opens that page in a window of its own (a separate saved profile, `persist:connection-renewal`, so the Walmart sign-in is
+  remembered; sandboxed, https only, no device permissions) and writes the new token, and whose it is, into the connection's file. That is the
+  only write Puppy makes to a user's token file; every other line stays as it was, the file keeps its permissions, and a symlink stays a link.
+  It first *forgets the site's local storage* in that profile: otherwise the page would hand back the token Puppy saved last time, and only a
+  token that ends later than the file's is taken. Storage is read only while the window is on the renewal page's own origin, never on the
+  sign-in page it passes through. A token for a different account than the file's is refused. In a token's last day Puppy tries quietly (no
+  window, 45 s, at most once an hour, checked every 15 min and on wake); the Renew button tries with the window, which shows only if signing
+  in takes more than 3 s. Whether a quiet try works depends on the site: one that signs in again by itself through Walmart's single sign-on
+  renews unseen; one that waits for a click needs the button.

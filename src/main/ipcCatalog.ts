@@ -82,6 +82,7 @@ export function registerCatalogIpc({ catalog, mcp, connections, packs, agents, s
     if (!url) throw new Error('That connection has no renewal page.')
     await openWebPage(url)
   })
+  ipcMain.handle(Invoke.renewConnection, (_event, id) => connections.renew(String(id)))
   ipcMain.handle(Invoke.chooseConnectionFile, async () => {
     const parent = window()
     // Hidden files shown: tokens live in files like .env.local. Starts in the home folder, and says what to look for.

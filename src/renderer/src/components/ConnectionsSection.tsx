@@ -18,7 +18,7 @@ const TICK_MS = 60_000
 
 /** What the user's logins and keys are, and when each ends. Read again whenever the window regains focus: a token is often renewed in another app. */
 export function ConnectionsSection({ signedIn, actions, signIn }: Props) {
-  const { listConnections: list, removeConnection: remove, openConnectionRenewal: openRenewal } = actions
+  const { listConnections: list, removeConnection: remove, openConnectionRenewal: openRenewal, renewConnection } = actions
   const [rows, setRows] = useState<ConnectionInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now)
@@ -52,9 +52,18 @@ export function ConnectionsSection({ signedIn, actions, signIn }: Props) {
     return work().catch((failure: unknown) => setError(readableError(failure)))
   }
   const renew = (connection: ConnectionInfo) => {
-    if (!connection.renew?.signIn) return setRenewing(renewing === connection.id ? null : connection.id)
+    const { signIn: startsSignIn = false, auto = false } = connection.renew ?? {}
+    if (!startsSignIn && !auto) return setRenewing(renewing === connection.id ? null : connection.id)
     setWaiting(connection.id)
-    void attempt(signIn).finally(() => {
+    const renewItself = async () => {
+      try {
+        setRows(await renewConnection(connection.id))
+      } catch (failure) {
+        setRenewing(connection.id) // the steps to do it by hand open, as for any other connection
+        throw failure
+      }
+    }
+    void attempt(auto ? renewItself : signIn).finally(() => {
       setWaiting(null)
       load()
     })
@@ -63,7 +72,7 @@ export function ConnectionsSection({ signedIn, actions, signIn }: Props) {
   return (
     <Section
       title="Connections"
-      description="The logins and keys Puppy and your tools rely on, and when each one ends. Puppy only reads them, and never shows a token."
+      description="The logins and keys Puppy and your tools rely on, and when each one ends. Puppy never shows a token, and only writes one you let it renew."
       action={
         <div className="flex gap-2">
           <button type="button" onClick={load} aria-label="Check connections again" title="Check again" className="rounded-md p-1.5 text-muted hover:bg-raised">

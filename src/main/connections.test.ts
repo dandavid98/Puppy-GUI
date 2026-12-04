@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ConnectionDraft } from '@shared/api'
 import { describe, expect, it } from 'vitest'
 import { ConnectionService, type ConnectionSources } from './connections'
 import type { FetchLike } from './githubKey'
+import type { RenewalPage } from './tokenRenewal'
 
 const NOW = Date.UTC(2026, 10, 27, 18, 0)
 const DAY = 86_400_000
@@ -18,6 +19,9 @@ function setup(sources: Partial<ConnectionSources> = {}, fetcher?: FetchLike) {
   const full: ConnectionSources = {
     walmart: async () => ({ signedIn: true, expiresAtMs: NOW + 8 * 3_600_000, account: 'me@walmart.com' }),
     githubKey: () => null,
+    renewalPage: () => {
+      throw new Error('this test opens no window')
+    },
     ...sources,
   }
   const make = () => new ConnectionService(paths.store, full, () => now, fetcher)
@@ -89,7 +93,7 @@ describe('ConnectionService: connections the user adds', () => {
     env(`PW_BASE_URL="https://pw.example.com"\nPW_EMAIL="daniel@walmart.com"\nPW_TOKEN="${jwt({ exp: expires })}"\n`)
     const rows = await service.add(draft(paths.env))
     expect(rows[1]).toMatchObject({ name: 'ProductWatch', state: 'connected', account: 'daniel@walmart.com', expiresAt: expires * 1000, removable: true, note: null })
-    expect(rows[1].renew).toEqual({ steps: '1. Sign in\n2. Run the script', url: 'https://pw.example.com', signIn: false })
+    expect(rows[1].renew).toEqual({ steps: '1. Sign in\n2. Run the script', url: 'https://pw.example.com', signIn: false, auto: false })
   })
 
   it('never lets the token out: not into its own file, nor into anything sent to the window', async () => {
@@ -215,5 +219,116 @@ describe('ConnectionService: checking what the user typed', () => {
     await rejects({ expiry: { kind: 'days', days: 0 } }, 'Days must be a whole number from 1 to 365.')
     await rejects({ expiry: { kind: 'days', days: 1.5 } }, 'Days must be a whole number from 1 to 365.')
     await rejects({ renewSteps: 'x'.repeat(2_001) }, /too long/)
+  })
+
+  it('refuses renewing itself without a page to renew on, for a token that does not say when it ends, or with an odd storage key', async () => {
+    await rejects({ capture: CAPTURE, renewUrl: '' }, /page to renew it on/)
+    await rejects({ capture: CAPTURE, expiry: { kind: 'none' } }, /says when it ends/)
+    await rejects({ capture: { storageKey: '', tokenPath: '' } }, /local storage key/)
+    await rejects({ capture: { storageKey: 'auth-storage', tokenPath: 'state[0]' } }, /names joined by dots/)
+  })
+})
+
+const CAPTURE = { storageKey: 'auth-storage', tokenPath: 'state.token' }
+const tokenFor = (email: string, endsInMs: number) => jwt({ exp: Math.floor((NOW + endsInMs) / 1000), email })
+
+/** Renewal windows whose page holds `token` (in ProductWatch's shape), or, with null, one the person closes without signing in. */
+function renewalPages(token: string | null) {
+  const opened: string[] = []
+  const open = (title: string): RenewalPage => {
+    opened.push(title)
+    let closed = false
+    return {
+      forgetSite: async () => undefined,
+      load: async () => {
+        closed = token === null
+      },
+      currentUrl: () => 'https://pw.example.com/scans',
+      readStorage: async () => (token ? JSON.stringify({ state: { token } }) : null),
+      show: () => undefined,
+      get closed() {
+        return closed
+      },
+      close: () => {
+        closed = true
+      },
+    }
+  }
+  return { open, opened }
+}
+
+describe('ConnectionService: renewing a token itself', () => {
+  const OLD = tokenFor('me@walmart.com', 12 * 3_600_000) // in its last day
+  const NEW = tokenFor('me@walmart.com', 7 * DAY)
+
+  async function added(pageToken: string | null, contents = `# ProductWatch\nPW_BASE_URL="https://pw.example.com"\nPW_EMAIL="me@walmart.com"\nPW_TOKEN="${OLD}"\n`) {
+    const pages = renewalPages(pageToken)
+    const context = setup({ renewalPage: pages.open })
+    context.env(contents)
+    chmodSync(context.paths.env, 0o600)
+    const rows = await context.service.add(draft(context.paths.env, { capture: CAPTURE }))
+    return { ...context, pages, id: rows[1].id, rows }
+  }
+
+  it('says it renews itself, and remembers that across restarts', async () => {
+    const { rows, make } = await added(NEW)
+    expect(rows[1].renew).toMatchObject({ auto: true, signIn: false })
+    expect((await make().list())[1].renew).toMatchObject({ auto: true })
+  })
+
+  it('writes the new token and whose it is into the file, changes nothing else, and keeps it private', async () => {
+    const { service, paths, id, pages } = await added(NEW)
+    const rows = await service.renew(id)
+    expect(pages.opened).toEqual(['Renew ProductWatch'])
+    expect(readFileSync(paths.env, 'utf8')).toBe(`# ProductWatch\nPW_BASE_URL="https://pw.example.com"\nPW_EMAIL="me@walmart.com"\nPW_TOKEN="${NEW}"\n`)
+    expect(statSync(paths.env).mode & 0o777).toBe(0o600)
+    expect(rows[1].expiresAt).toBe(Math.floor((NOW + 7 * DAY) / 1000) * 1000)
+    expect(JSON.stringify(rows)).not.toContain(NEW) // the window still never sees a token
+  })
+
+  it('fills in whose it is when the file had no such line yet', async () => {
+    const { service, paths, id } = await added(NEW, `PW_TOKEN="${OLD}"\nPW_EMAIL=\n`)
+    await service.renew(id)
+    expect(readFileSync(paths.env, 'utf8')).toBe(`PW_TOKEN="${NEW}"\nPW_EMAIL="me@walmart.com"\n`)
+  })
+
+  it('writes through a symlink to the real file, and leaves the link a link', async () => {
+    const { service, paths } = await added(NEW)
+    const link = `${paths.env}.link`
+    symlinkSync(paths.env, link)
+    const linked = (await service.add(draft(link, { name: 'Linked', capture: CAPTURE })))[2].id
+    await service.renew(linked)
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(readFileSync(paths.env, 'utf8')).toContain(NEW)
+  })
+
+  it('refuses a token for somebody else, and changes nothing', async () => {
+    const { service, paths, id } = await added(tokenFor('someone@walmart.com', 7 * DAY))
+    const before = readFileSync(paths.env, 'utf8')
+    await expect(service.renew(id)).rejects.toThrow('The page signed in as someone@walmart.com, but .env.local is for me@walmart.com. Nothing was changed.')
+    expect(readFileSync(paths.env, 'utf8')).toBe(before)
+  })
+
+  it('says so when the window was closed without a new token, and refuses a connection that does not renew itself', async () => {
+    const { service, paths, id, env } = await added(null)
+    await expect(service.renew(id)).rejects.toThrow(/did not get a new token for ProductWatch/)
+    env(`PW_TOKEN="${OLD}"\n`)
+    const plain = (await service.add(draft(paths.env, { name: 'Plain' })))[2].id
+    await expect(service.renew(plain)).rejects.toThrow('That connection does not renew itself.')
+    await expect(service.renew('walmart')).rejects.toThrow('That connection does not renew itself.')
+  })
+
+  it('tries quietly only in the last day, and at most once an hour', async () => {
+    const { service, pages, advance, env } = await added(null)
+    env(`PW_EMAIL="me@walmart.com"\nPW_TOKEN="${tokenFor('me@walmart.com', 2 * DAY)}"\n`)
+    await service.renewDue()
+    expect(pages.opened).toHaveLength(0) // two days left: not yet
+    advance(DAY + 12 * 3_600_000)
+    await service.renewDue()
+    await service.renewDue()
+    expect(pages.opened).toHaveLength(1) // in its last day: one try, not one per check
+    advance(61 * 60_000)
+    await service.renewDue()
+    expect(pages.opened).toHaveLength(2)
   })
 })

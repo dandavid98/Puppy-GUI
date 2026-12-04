@@ -342,6 +342,7 @@ export function usePuppy() {
       inspectConnectionFile: api.inspectConnectionFile,
       previewConnection: api.previewConnection,
       openConnectionRenewal: api.openConnectionRenewal,
+      renewConnection: api.renewConnection,
     }
   }, [send, open, rewrite, guard, activeId, defaultModel, refreshSessions, loadModels])
 

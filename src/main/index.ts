@@ -8,6 +8,7 @@ import { PermissionLevels } from './acp/permissionLevels'
 import { ModelFallback } from './modelFallback'
 import { AgentCatalog } from './agentCatalog'
 import { ConnectionService } from './connections'
+import { openRenewalPage } from './renewalWindow'
 import { FolderStore } from './folders'
 import { KeychainCipher, keychainStore } from './keychainCipher'
 import { applyTheme, registerIpc } from './ipc'
@@ -137,6 +138,7 @@ void app.whenReady().then(() => {
   const connections = new ConnectionService(join(data, 'connections.json'), {
     walmart: () => mcp.signInDetails(),
     githubKey: () => mcp.savedKey('github', 'GITHUB_TOKEN'),
+    renewalPage: openRenewalPage,
   })
 
   // One Code Puppy per project folder; chats and scratch sessions share the one started in the chat folder.
@@ -180,16 +182,23 @@ void app.whenReady().then(() => {
   quota.start()
   void vpn.check() // so a launch off the VPN says so straight away
   updates.start() // and so a waiting update gets its badge
+  // Tokens that renew themselves get a quiet try in their last day: a minute after launch (out of startup's way), then every quarter hour.
+  const renewTokens = () => void connections.renewDue().catch(() => undefined)
+  const firstRenewal = setTimeout(renewTokens, 60_000)
+  const renewals = setInterval(renewTokens, 15 * 60_000)
   // Timers do not count the time a Mac spends asleep, so the reset-time refresh can wake up late: read again on wake.
   powerMonitor.on('resume', () => {
     quota.refreshSoon()
     void vpn.check() // a laptop lid closed at the office wakes up at home
     void updates.check()
+    renewTokens() // a token can end over a weekend asleep
   })
 
   if (app.dock && existsSync(ICON_PNG)) app.dock.setIcon(ICON_PNG) // dev runs show the puppy, not Electron's atom
   app.on('activate', () => mainWindow ?? openWindow())
   app.on('before-quit', () => {
+    clearTimeout(firstRenewal)
+    clearInterval(renewals)
     quota.stop()
     vpn.stop()
     updates.stop()
