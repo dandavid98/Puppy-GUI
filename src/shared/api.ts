@@ -344,6 +344,8 @@ export interface PuppyApi {
   updateApp(): Promise<UpdateOutcome>
   /** Is a newer Puppy waiting? (Checked in the background.) */
   getUpdateAvailable(): Promise<boolean>
+  /** Why the last update did not go through, once (Puppy had closed by then, so it says it on the next launch), or null. */
+  takeUpdateFailure(): Promise<string | null>
   getAppInfo(): Promise<AppInfo>
   revealLog(): Promise<void>
   getVpnStatus(): Promise<VpnStatus>
@@ -470,6 +472,7 @@ export const Invoke = {
   restartAgent: 'agent:restart',
   updateApp: 'app:update',
   getUpdateAvailable: 'app:update-available',
+  takeUpdateFailure: 'app:take-update-failure',
   getAppInfo: 'app:info',
   revealLog: 'app:reveal-log',
   getVpnStatus: 'vpn:get',

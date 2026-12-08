@@ -15,6 +15,10 @@ main() {
   exec >>"$log" 2>&1
   echo "=== update started $(date) (mode: $mode) ==="
 
+  local failure_note
+  failure_note="$(dirname "$log")/update-failed.txt"
+  rm -f "$failure_note"  # whatever went wrong last time has been said, or is about to be replaced
+
   notify() { osascript -e "display notification \"$1\" with title \"Puppy\"" >/dev/null 2>&1 || true; }
 
   for _ in $(seq 60); do kill -0 "$app_pid" 2>/dev/null || break; sleep 0.5; done  # wait for the app to quit
@@ -25,6 +29,8 @@ main() {
   if update "$mode" "$before"; then
     notify "Puppy is up to date."
   else
+    # The notification is easy to miss (or switched off). The reopened app reads this and says it itself.
+    echo "${FAILURE:-The update did not finish.}" > "$failure_note"
     notify "The update failed, so your old Puppy is back. Details: update.log in Puppy's data folder."
   fi
   open "$HOME/Applications/Puppy.app"
@@ -33,13 +39,14 @@ main() {
 update() {
   local mode="$1" before="$2"
   if [ "$mode" = "pull" ]; then
-    git pull --ff-only || return 1   # refuses (rather than merges) if you have commits of your own
+    # Refuses (rather than merges) if you have commits of your own.
+    git pull --ff-only || { FAILURE="Puppy could not pull the new code from GitHub."; return 1; }
   fi
   # New or changed dependencies need installing before the build.
   if [ ! -d node_modules ] || ! git diff --quiet "$before" HEAD -- package-lock.json; then
-    npm install --no-audit --no-fund || return 1
+    npm install --no-audit --no-fund || { FAILURE="The new code needs packages that could not be installed."; return 1; }
   fi
-  bash scripts/make-app.sh
+  bash scripts/make-app.sh || { FAILURE="The new version did not build."; return 1; }
 }
 
 main "$@"

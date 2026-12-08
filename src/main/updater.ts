@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { UpdateOutcome } from '@shared/api'
 import { readJson } from './jsonFile'
@@ -36,6 +37,47 @@ export async function checkForUpdate(source: string, builtCommit: string | undef
   const behind = await run(['rev-list', '--count', 'HEAD..@{u}'], source).then((count) => Number(count) || 0, () => 0)
   const head = await run(['rev-parse', 'HEAD'], source).catch(() => undefined)
   return { behind, rebuild: head !== undefined && head !== builtCommit, offline }
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+const fileNames = (output: string) => output.split('\0').filter(Boolean)
+
+/**
+ * Why a pull would fail, in plain words, or null if it would not. Asked BEFORE Puppy closes: the update script only runs once the app
+ * has quit, so a refusal found there leaves a Puppy that closed and came back unchanged. Two things stop a fast-forward pull: commits
+ * of your own that GitHub lacks (the histories have split), and edits of yours to a file the update also changes. If git cannot say,
+ * this says nothing: it only guards against a failure, and must not invent one.
+ */
+export async function pullBlocker(source: string, behind: number, run: Git = git): Promise<string | null> {
+  const ahead = await run(['rev-list', '--count', '@{u}..HEAD'], source).then((count) => Number(count) || 0, () => 0)
+  if (ahead > 0) {
+    return `You have ${plural(ahead, 'change', 'changes')} in ${source} that ${ahead === 1 ? "isn't" : "aren't"} on GitHub, and GitHub has ${plural(behind, 'new one', 'new ones')}, so Puppy can't bring them together by itself. Run \`git pull --rebase\` there, then update again.`
+  }
+  const incoming = fileNames(await run(['diff', '--name-only', '-z', 'HEAD', '@{u}'], source).catch(() => ''))
+  if (!incoming.length) return null
+  const edited = fileNames(await run(['diff', '--name-only', '-z', 'HEAD'], source).catch(() => ''))
+  const untracked = fileNames(await run(['ls-files', '--others', '--exclude-standard', '-z'], source).catch(() => ''))
+  const yours = new Set([...edited, ...untracked])
+  const clash = incoming.filter((file) => yours.has(file))
+  if (!clash.length) return null
+  const shown = clash.slice(0, 3).join(', ') + (clash.length > 3 ? ` and ${clash.length - 3} more` : '')
+  return `${shown} ${clash.length === 1 ? 'has' : 'have'} changes of yours that aren't committed, and the update changes ${clash.length === 1 ? 'it' : 'them'} too. Commit or stash ${clash.length === 1 ? 'it' : 'them'} in ${source}, then update again.`
+}
+
+/** The script leaves the reason an update failed here, because by then Puppy has closed and can only say it on the next launch. */
+const FAILURE_FILE = 'update-failed.txt'
+
+/** Why the last update did not go through, once: the note is deleted as it is read. Null when the last update was fine. */
+export function takeUpdateFailure(dataPath: string): string | null {
+  const file = join(dataPath, FAILURE_FILE)
+  let reason: string
+  try {
+    reason = readFileSync(file, 'utf8').trim()
+    rmSync(file, { force: true })
+  } catch {
+    return null
+  }
+  return reason ? `The last update didn't go through, so this is still the old Puppy. ${reason} Details are in update.log in Puppy's data folder.` : null
 }
 
 export function describeUpdate({ behind, rebuild }: UpdateCheck): string {
@@ -93,6 +135,10 @@ export async function updatePuppy({ appPath, packaged, dataPath, pid, confirm, q
     return check.offline
       ? { state: 'unavailable', reason: "Could not reach GitHub to look for updates. Are you on the VPN? (Nothing new in your local code.)" }
       : { state: 'current' }
+  }
+  if (check.behind > 0) {
+    const blocked = await pullBlocker(source, check.behind, run)
+    if (blocked) return { state: 'unavailable', reason: blocked }
   }
   if (!(await confirm(describeUpdate(check)))) return { state: 'declined' }
 

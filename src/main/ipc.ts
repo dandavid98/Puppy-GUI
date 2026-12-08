@@ -10,7 +10,7 @@ import type { Organizer } from './organizer'
 import { openInBrowser, writePreviewHtml } from './preview'
 import type { QuotaService } from './quota'
 import type { SettingsStore } from './settings'
-import { updatePuppy } from './updater'
+import { takeUpdateFailure, updatePuppy } from './updater'
 import type { UpdateWatch } from './updateWatch'
 import type { VpnWatch } from './vpn'
 import type { Workspace } from './workspace'
@@ -54,6 +54,7 @@ export function registerIpc({ agents, fallback, workspace, organizer, settings, 
   ipcMain.handle(Invoke.getStatus, () => agents.status)
   ipcMain.handle(Invoke.restartAgent, () => agents.restart())
   ipcMain.handle(Invoke.getUpdateAvailable, () => updates.available)
+  ipcMain.handle(Invoke.takeUpdateFailure, () => takeUpdateFailure(info.dataPath))
   ipcMain.handle(Invoke.updateApp, async () => {
     const outcome = await updatePuppy({
       appPath: app.getAppPath(),

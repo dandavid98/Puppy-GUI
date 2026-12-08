@@ -28,3 +28,13 @@ test('installed app: clicking the context meter shows the numbers', async () => 
   await expect(page().getByTestId('context-details')).toContainText(/\d+(\.\d)?k of \d+k\s*tokens used/)
   await page().keyboard.press('Escape')
 })
+
+// Never clicks "Update and restart": if an update is waiting, the question is a native dialog this test cannot answer, so it stands down.
+test('installed app: Update Puppy looks on GitHub and answers at once, not after a long wait', async () => {
+  test.skip(await page().evaluate(() => window.puppy.getUpdateAvailable()), 'an update is waiting: the button would ask, in a native dialog')
+  await page().getByRole('button', { name: 'Settings' }).click()
+  const started = Date.now()
+  await page().getByRole('button', { name: 'Update Puppy' }).click()
+  await expect(page().getByRole('status').filter({ hasText: 'Puppy is up to date with the latest code on GitHub.' })).toBeVisible({ timeout: 15_000 })
+  expect(Date.now() - started).toBeLessThan(15_000)
+})

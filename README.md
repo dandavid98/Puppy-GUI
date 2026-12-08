@@ -35,8 +35,12 @@ Only one Puppy runs per data folder; opening a second one just focuses the first
 there is something new it asks, then closes Puppy and a helper (`scripts/update-app.sh`) does `git pull --ff-only`,
 `npm install` (only if `package-lock.json` changed), `npm run package:mac`, and reopens the app. Progress and errors go
 to `update.log` in the data folder. It needs the source folder the app was built from (recorded in the app by
-`make-app.sh`), plus git, node and network access to the remote. It stops, and leaves your installed app alone, if the pull
-cannot fast-forward (you have commits of your own) or the build fails. It is for the installed `Puppy.app` only; from
+`make-app.sh`), plus git, node and network access to the remote. Before it asks, `pullBlocker` checks the
+pull can work, so Puppy does not close for an update that cannot happen: it says why and stays open if you have commits
+GitHub lacks (history has split) or uncommitted edits to a file the update changes. If something still fails after Puppy has
+closed (no network, `npm install`, the build), your installed app is left alone and reopens, and the script leaves the
+reason in `update-failed.txt` beside `update.log`; the reopened Puppy shows it once (`takeUpdateFailure`), because the
+macOS notification is easy to miss. `src/main/updateScript.test.ts` runs the real script against throwaway repos. It is for the installed `Puppy.app` only; from
 source, `git pull` and restart. ("Restart Code Puppy" is separate: it only restarts the `code-puppy` processes, and
 Code Puppy updates itself when it starts.)
 

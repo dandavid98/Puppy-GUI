@@ -12,6 +12,7 @@ const api: PuppyApi = {
   restartAgent: () => ipcRenderer.invoke(Invoke.restartAgent),
   updateApp: () => ipcRenderer.invoke(Invoke.updateApp),
   getUpdateAvailable: () => ipcRenderer.invoke(Invoke.getUpdateAvailable),
+  takeUpdateFailure: () => ipcRenderer.invoke(Invoke.takeUpdateFailure),
   getAppInfo: () => ipcRenderer.invoke(Invoke.getAppInfo),
   revealLog: () => ipcRenderer.invoke(Invoke.revealLog),
   getVpnStatus: () => ipcRenderer.invoke(Invoke.getVpnStatus),
