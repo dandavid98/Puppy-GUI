@@ -148,9 +148,18 @@ describe('scripts/tool-path.sh: where the scripts find node, even from an app op
     expect(path.filter((dir) => dir.includes('.nvm'))).toHaveLength(1)
   })
 
-  it('without nvm, is the usual folders plus what was already there, and does not fail under strict mode', () => {
+  it('without nvm, is what was already there and then the usual folders, and does not fail under strict mode', () => {
     const home = mkdtempSync(join(tmpdir(), 'puppy-nonvm-'))
-    expect(pathWith(home)).toEqual([join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])
+    expect(pathWith(home)).toEqual(['/usr/bin', '/bin', join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'])
+  })
+
+  it('puts nvm\'s node ahead of ~/.local/bin, where a nodejs-wheel wrapper may sit, and your own PATH ahead of both', () => {
+    const home = mkdtempSync(join(tmpdir(), 'puppy-both-'))
+    const nvm = join(home, '.nvm', 'versions', 'node', 'v24.22.3', 'bin')
+    mkdirSync(nvm, { recursive: true })
+    const path = pathWith(home)
+    expect(path.indexOf('/usr/bin')).toBeLessThan(path.indexOf(nvm))
+    expect(path.indexOf(nvm)).toBeLessThan(path.indexOf(join(home, '.local', 'bin')))
   })
 })
 

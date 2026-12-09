@@ -49,7 +49,8 @@ async function askGit(source: string, builtCommit: string | undefined, run: Git)
   // No upstream branch is not an error worth reporting: there is just nothing to pull.
   const behind = await run(['rev-list', '--count', 'HEAD..@{u}'], source).then((count) => Number(count) || 0, () => 0)
   const head = await run(['rev-parse', 'HEAD'], source).catch(() => undefined)
-  return { behind, rebuild: head !== undefined && head !== builtCommit, offline }
+  // An app that does not know its commit (a build whose node lost it) cannot be compared: it must not say "update ready" for ever.
+  return { behind, rebuild: head !== undefined && builtCommit !== undefined && head !== builtCommit, offline }
 }
 
 const fileNames = (output: string) => output.split('\0').filter(Boolean)

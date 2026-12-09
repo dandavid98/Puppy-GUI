@@ -84,7 +84,8 @@ export function sandbox(makeApp: 'real' | 'works') {
     update: (mode: 'pull' | 'rebuild') =>
       execFileSync('bash', [join(source, 'scripts', 'update-app.sh'), '999999', join(data, 'update.log'), mode], {
         cwd: source,
-        env: { ...process.env, HOME: home },
+        // The stand-ins first, as a user's own PATH comes first in the scripts: never the real open, osascript or npm.
+        env: { ...process.env, HOME: home, PATH: `${join(home, '.local', 'bin')}:${process.env.PATH}` },
         stdio: 'ignore',
       }),
     head: (where: string) => git(where, 'rev-parse', 'HEAD'),

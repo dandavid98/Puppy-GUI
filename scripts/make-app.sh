@@ -46,9 +46,14 @@ mkdir -p "$APP_DIR"
 ditto out "$APP_DIR/out"
 # puppySource/puppyCommit let the installed app update itself: where its code lives, and which commit this build is.
 # The version comes from scripts/version.cjs, the same one the build bakes into the app.
+# The commit goes in through the environment, not as an argument: a `node` that is a wrapper (nodejs-wheel's is a Python
+# script) may drop arguments, and one did, on a teammate's Mac.
 COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
-node -p "JSON.stringify({ name: 'puppy-desktop', version: require('./scripts/version.cjs').puppyVersion(), main: './out/main/index.js', puppySource: process.cwd(), puppyCommit: process.argv[1] }, null, 2)" \
-  "$COMMIT" > "$APP_DIR/package.json"
+PUPPY_COMMIT="$COMMIT" node -p "JSON.stringify({ name: 'puppy-desktop', version: require('./scripts/version.cjs').puppyVersion(), main: './out/main/index.js', puppySource: process.cwd(), puppyCommit: process.env.PUPPY_COMMIT }, null, 2)" \
+  > "$APP_DIR/package.json"
+# Checked, because a build that cannot say which commit it is shows "update ready" for ever, and nothing else looks wrong.
+[ "$(plutil -extract puppyCommit raw -o - "$APP_DIR/package.json" 2>/dev/null)" = "$COMMIT" ] ||
+  { echo "Could not record which commit this build is (node: $(command -v node)), so the installed app was left alone." >&2; exit 1; }
 
 cp build/icon.icns "$APP/Contents/Resources/electron.icns"   # the file Electron's plist points at
 # Electron treats an executable literally named "Electron" as a dev copy (app.isPackaged
