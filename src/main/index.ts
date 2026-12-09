@@ -8,6 +8,7 @@ import { PermissionLevels } from './acp/permissionLevels'
 import { ModelFallback } from './modelFallback'
 import { AgentCatalog } from './agentCatalog'
 import { ConnectionService } from './connections'
+import { bounceDock } from './dockBounce'
 import { openRenewalPage } from './renewalWindow'
 import { FolderStore } from './folders'
 import { KeychainCipher, keychainStore } from './keychainCipher'
@@ -165,6 +166,7 @@ void app.whenReady().then(() => {
   const organizer = new Organizer(index, new FolderStore(join(data, 'folders.json')))
 
   workspace.on('turn', () => quota.refreshSoon())
+  workspace.on('finished', bounceDock(app.dock, () => mainWindow?.isFocused() ?? false)) // a reply done while you are elsewhere: the Dock icon hops once
 
   const previewDir = join(data, 'previews')
   handlePreviewProtocol(() => [previewDir, ...workspace.roots])

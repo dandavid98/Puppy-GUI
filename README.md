@@ -193,3 +193,8 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   Python has no Office libraries, so how it reads a file is its choice (it managed workbooks and decks in testing, by unzipping or system
   Python). A path can go stale: `workspace.prompt` names a file that has been moved or deleted before sending. A pasted file has no path and
   is turned away with that explanation. `e2e/fixtures` holds a real workbook and deck with facts only found by opening them.
+- **The Dock icon hops when a prompt finishes while Puppy is behind other windows** (`main/dockBounce.ts`, wired in `main/index.ts`). It listens to
+  `Workspace`'s `finished` event, not `turn`: `turn` comes once per model request (a fallback switch, and the smart-title request, each add one), whereas
+  `finished` comes once per prompt, with no stop reason if the request failed. `informational` is one second of bounce; `critical` would go on
+  until you came back. No bounce while the window is focused, for a prompt you stopped yourself, or off macOS (`app.dock` is missing there).
+  `e2e/dockBounce.spec.ts` swaps `dock.bounce` for a recorder, since a bounce cannot be seen from a test.

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { mkdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { ClientContext, ContentBlock, McpServer, NewSessionResponse, PromptResponse, SessionConfigOption, SessionInfo, SessionNotification } from '@agentclientprotocol/sdk'
+import type { ClientContext, ContentBlock, McpServer, NewSessionResponse, PromptResponse, SessionConfigOption, SessionInfo, SessionNotification, StopReason } from '@agentclientprotocol/sdk'
 import type { Attachment, HistoryEdit, ModelSwitch, OpenedSession, SessionSummary, TurnResult, WorkspaceKind } from '@shared/api'
 import { DEFAULT_CONTEXT_LENGTH } from '@shared/limits'
 import type { PermissionLevel } from '@shared/permissions'
@@ -72,7 +72,7 @@ function setOptionOn(context: ClientContext): SetOption {
 /** How many times in one request Puppy moves to another model because the last one ran out; a spent quota cannot loop forever. */
 const MAX_SWITCHES = 4
 
-export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitched: [ModelSwitch] }> {
+export class Workspace extends EventEmitter<{ changed: []; turn: []; finished: [{ sessionId: string; stopReason?: StopReason }]; modelSwitched: [ModelSwitch] }> {
   /** Folders this app has worked in this run: the only places previews may read from. */
   readonly roots = new Set<string>()
 
@@ -251,9 +251,25 @@ export class Workspace extends EventEmitter<{ changed: []; turn: []; modelSwitch
     this.index.remove(sessionId)
   }
 
+  /**
+   * One message and its reply. `finished` is said once when it is over, however it ended: unlike `turn` it does not come once per
+   * request (a switch to another model is another request, and so is asking for the title), and it comes with no stop reason if
+   * the request failed. A message turned away before anything was sent is not a reply that finished.
+   */
   async prompt(sessionId: string, text: string, attachments: Attachment[] = []): Promise<TurnResult> {
     const gone = missingFiles(attachments)
     if (gone.length) throw new Error(missingMessage(gone))
+    let stopReason: StopReason | undefined
+    try {
+      const result = await this.answer(sessionId, text, attachments)
+      stopReason = result.stopReason
+      return result
+    } finally {
+      this.emit('finished', { sessionId, stopReason })
+    }
+  }
+
+  private async answer(sessionId: string, text: string, attachments: Attachment[]): Promise<TurnResult> {
     const meta = this.index.get(sessionId)
     const firstTurn = meta !== undefined && meta.title === null
     const source = titleSource(text, attachments)
