@@ -25,8 +25,19 @@ After that the app keeps itself current (Settings > About > Update Puppy).
     `PUPPY_NPM_REGISTRY=<npm mirror> ELECTRON_MIRROR=<mirror>/electron/electron/releases/download/ npm run setup`.
     Mirrors are saved to the gitignored `.npmrc` / `.env.local`. Never commit those files.
   - **"Puppy is open"**: tell the user to use Settings > About > Update Puppy, or quit Puppy and rerun.
-  - **Cannot fast-forward**: the user has local commits or changes. Show them `git status`; do not reset or
-    discard their work without asking.
+- Local edits and commits do not stop it: setup sets them aside (git stash, or a `puppy-saved-<time>` branch) and
+  prints how to get them back. Do not discard anything yourself.
+
+## Puppy is installed but stuck on an old version (or shows "update ready" that never goes away)
+
+Give the user this one line to paste into **Terminal**. Do not run it yourself from inside Puppy: it quits Puppy first.
+
+```bash
+cd "$(plutil -extract puppySource raw -o - ~/Applications/Puppy.app/Contents/Resources/app/package.json)" && git fetch -q origin && bash -c "$(git show origin/main:scripts/get-latest.sh)"
+```
+
+It runs the newest `scripts/get-latest.sh` from GitHub, so it works from any old version (README, "Stuck on an old
+version? One paste").
 
 ## Working on the code
 

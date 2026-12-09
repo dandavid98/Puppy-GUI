@@ -32,17 +32,34 @@ Only one Puppy runs per data folder; opening a second one just focuses the first
 ### Updating
 
 **Settings > About > Update Puppy** brings the installed app up to date from its own source. It runs `git fetch`, and if
-there is something new it asks, then closes Puppy and a helper (`scripts/update-app.sh`) does `git pull --ff-only`,
-`npm install` (only if `package-lock.json` changed), `npm run package:mac`, and reopens the app. Progress and errors go
-to `update.log` in the data folder. It needs the source folder the app was built from (recorded in the app by
-`make-app.sh`), plus git, node and network access to the remote. Before it asks, `pullBlocker` checks the
-pull can work, so Puppy does not close for an update that cannot happen: it says why and stays open if you have commits
-GitHub lacks (history has split) or uncommitted edits to a file the update changes. If something still fails after Puppy has
-closed (no network, `npm install`, the build), your installed app is left alone and reopens, and the script leaves the
-reason in `update-failed.txt` beside `update.log`; the reopened Puppy shows it once (`takeUpdateFailure`), because the
-macOS notification is easy to miss. `src/main/updateScript.test.ts` runs the real script against throwaway repos. It is for the installed `Puppy.app` only; from
-source, `git pull` and restart. ("Restart Code Puppy" is separate: it only restarts the `code-puppy` processes, and
-Code Puppy updates itself when it starts.)
+there is something new it asks, then closes Puppy and a helper (`scripts/update-app.sh`) catches up with GitHub,
+runs `npm install` (only if `package-lock.json` changed) and `npm run package:mac`, and reopens the app. Progress and
+errors go to `update.log` in the data folder. It needs the source folder the app was built from (recorded in the app by
+`make-app.sh`), plus git, node and network access to the remote; `scripts/tool-path.sh` finds node even from an app
+opened in Finder (nvm included).
+
+Your own changes never stop it: `scripts/catch-up.sh` drops npm's rewrite of `package-lock.json`, sets uncommitted
+edits aside with `git stash`, and replays your commits on top (or keeps clashing ones on a `puppy-saved-<time>` branch),
+and the reopened app says once what it set aside and how to get it back (`update-note.txt`). It will not move untracked
+files of yours that the update would overwrite: `pullBlocker` finds those before Puppy closes and says so. If something
+fails after Puppy has closed (no network, `npm install`, the build), the installed app is left alone and reopens with the
+reason (`update-failed.txt`); both notes are read by `takeUpdateNews`. `src/main/updateScript.test.ts` runs the real
+script against throwaway repos. It is for the installed `Puppy.app` only; from source, `git pull` and restart.
+("Restart Code Puppy" is separate: it only restarts the `code-puppy` processes, and Code Puppy updates itself when it
+starts.)
+
+### Stuck on an old version? One paste
+
+For anyone whose Puppy will not update itself (a copy older than these fixes, edited scripts, an old copy of the app
+still open), this one line in **Terminal** (not inside Puppy: it quits Puppy) brings it fully up to date:
+
+```bash
+cd "$(plutil -extract puppySource raw -o - ~/Applications/Puppy.app/Contents/Resources/app/package.json)" && git fetch -q origin && bash -c "$(git show origin/main:scripts/get-latest.sh)"
+```
+
+It runs the newest `scripts/get-latest.sh` straight from GitHub, so it works from any old version: it quits Puppy,
+catches up with GitHub (losing nothing, as above), moves old copies of `Puppy.app` that updates never reach to the Trash,
+and runs `npm run setup`. `src/main/getLatest.test.ts` runs it against throwaway repos.
 
 ## Develop
 

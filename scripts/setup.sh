@@ -36,7 +36,9 @@ node -e 'const [major, minor] = process.versions.node.split(".").map(Number); pr
   echo "Warning: Code Puppy is not installed. Puppy is a window onto it, so install Code Puppy before opening Puppy."
 # ps, not pgrep: macOS pgrep never matches its own ancestors, so it misses Puppy when Puppy's own agent runs this.
 # And not grep -q: it quits at the first match, ps dies of SIGPIPE, and pipefail turns the match into a failure.
-if ps -axo command= | grep -Fx "$APP/Contents/MacOS/Puppy" >/dev/null; then
+# Any copy of Puppy, not only $APP: Puppy runs once, so with an old copy still open the one installed below would hand over to
+# it and quit, leaving the old one (and its "update ready") on screen.
+if ps -axo command= | grep -E "/Contents/MacOS/Puppy$" >/dev/null; then
   fail "Puppy is open, and an app cannot be replaced while it runs. Use Settings > About > Update Puppy instead (it does all of this for you), or quit Puppy and run setup again."
 fi
 

@@ -1,88 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-
-/**
- * The real scripts/update-app.sh, run against throwaway repos: a bare "GitHub", the clone the app was built from, and a
- * pretend home folder whose `open` and `osascript` only write down that they were called. Nothing real is touched.
- */
-const SCRIPTS = join(process.cwd(), 'scripts')
-const NO_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@example.com']
-
-const git = (cwd: string, ...args: string[]) => execFileSync('git', [...NO_IDENTITY, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '')
-
-/** `open`, `osascript` and `npm` are stand-ins that only write down that they were called. `makeApp`: the real script (it fails fast here: there is no Electron to copy), or one that just says it built. */
-function sandbox(makeApp: 'real' | 'works') {
-  const root = mkdtempSync(join(tmpdir(), 'puppy-script-'))
-  const remote = join(root, 'remote.git')
-  const seed = join(root, 'seed')
-  const source = join(root, 'source')
-  const home = join(root, 'home')
-  const data = join(root, 'data')
-  const calls = join(root, 'calls.log')
-  mkdirSync(join(home, '.local', 'bin'), { recursive: true })
-  mkdirSync(data)
-  for (const tool of ['open', 'osascript', 'npm']) {
-    const stub = join(home, '.local', 'bin', tool)
-    writeFileSync(stub, `#!/bin/bash\necho "${tool} $*" >> "${calls}"\n`)
-    chmodSync(stub, 0o755)
-  }
-
-  git(root, 'init', '--bare', '-b', 'main', remote)
-  git(root, 'clone', '-q', remote, seed)
-  mkdirSync(join(seed, 'scripts'))
-  for (const script of ['update-app.sh', 'catch-up.sh', 'tool-path.sh']) copyFileSync(join(SCRIPTS, script), join(seed, 'scripts', script))
-  if (makeApp === 'real') copyFileSync(join(SCRIPTS, 'make-app.sh'), join(seed, 'scripts', 'make-app.sh'))
-  else writeFileSync(join(seed, 'scripts', 'make-app.sh'), 'echo "built (pretend)"\n')
-  writeFileSync(join(seed, 'notes.txt'), 'first\n')
-  writeFileSync(join(seed, 'package-lock.json'), '{ "lockfileVersion": 3 }\n')
-  git(seed, 'add', '.')
-  git(seed, 'commit', '-q', '-m', 'first')
-  git(seed, 'push', '-q', 'origin', 'main')
-  git(root, 'clone', '-q', remote, source)
-  mkdirSync(join(source, 'node_modules')) // there, so no install is attempted; empty, so a real build has no Electron to copy
-
-  return {
-    source,
-    data,
-    log: join(data, 'update.log'),
-    failure: join(data, 'update-failed.txt'),
-    setAside: join(data, 'update-note.txt'),
-    /** What the pretend `open` and `osascript` were asked to do. */
-    calls: () => read(calls),
-    /** Somebody else pushes a change to GitHub (to `file`). */
-    pushFromElsewhere: (file = 'notes.txt') => {
-      writeFileSync(join(seed, file), `${read(join(seed, file))}elsewhere\n`)
-      git(seed, 'commit', '-q', '-am', 'elsewhere')
-      git(seed, 'push', '-q', 'origin', 'main')
-      git(source, 'fetch', '-q')
-    },
-    /** A file here is changed but not committed. */
-    editHere: (file: string, text: string) => writeFileSync(join(source, file), text),
-    read: (file: string) => read(join(source, file)),
-    /** You commit here without pushing (to `file`: notes.txt is one GitHub changes too). */
-    commitHere: (file = 'mine.txt') => {
-      writeFileSync(join(source, file), 'mine\n')
-      git(source, 'add', file)
-      git(source, 'commit', '-q', '-m', 'mine')
-    },
-    /** What the app does after quitting. A pid that is not running, so there is nothing to wait for. */
-    update: (mode: 'pull' | 'rebuild') =>
-      execFileSync('bash', [join(source, 'scripts', 'update-app.sh'), '999999', join(data, 'update.log'), mode], {
-        cwd: source,
-        env: { ...process.env, HOME: home },
-        stdio: 'ignore',
-      }),
-    head: (where: string) => git(where, 'rev-parse', 'HEAD'),
-    upstream: () => git(source, 'rev-parse', '@{u}'),
-    git: (...args: string[]) => git(source, ...args),
-    /** GitHub cannot be reached. */
-    goOffline: () => git(source, 'remote', 'set-url', 'origin', join(root, 'nowhere.git')),
-  }
-}
+import { read, sandbox, SCRIPTS } from './scriptTestKit'
 
 describe('scripts/update-app.sh', () => {
   it('when GitHub cannot be reached, leaves the reason for the reopened app, and still reopens the old one', () => {
