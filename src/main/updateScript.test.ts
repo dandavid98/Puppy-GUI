@@ -14,7 +14,7 @@ const NO_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@example.com'
 const git = (cwd: string, ...args: string[]) => execFileSync('git', [...NO_IDENTITY, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '')
 
-/** `makeApp`: the real script (it fails fast here: there is no Electron to copy), or one that just says it built. */
+/** `open`, `osascript` and `npm` are stand-ins that only write down that they were called. `makeApp`: the real script (it fails fast here: there is no Electron to copy), or one that just says it built. */
 function sandbox(makeApp: 'real' | 'works') {
   const root = mkdtempSync(join(tmpdir(), 'puppy-script-'))
   const remote = join(root, 'remote.git')
@@ -25,7 +25,7 @@ function sandbox(makeApp: 'real' | 'works') {
   const calls = join(root, 'calls.log')
   mkdirSync(join(home, '.local', 'bin'), { recursive: true })
   mkdirSync(data)
-  for (const tool of ['open', 'osascript']) {
+  for (const tool of ['open', 'osascript', 'npm']) {
     const stub = join(home, '.local', 'bin', tool)
     writeFileSync(stub, `#!/bin/bash\necho "${tool} $*" >> "${calls}"\n`)
     chmodSync(stub, 0o755)
@@ -38,6 +38,7 @@ function sandbox(makeApp: 'real' | 'works') {
   if (makeApp === 'real') copyFileSync(join(SCRIPTS, 'make-app.sh'), join(seed, 'scripts', 'make-app.sh'))
   else writeFileSync(join(seed, 'scripts', 'make-app.sh'), 'echo "built (pretend)"\n')
   writeFileSync(join(seed, 'notes.txt'), 'first\n')
+  writeFileSync(join(seed, 'package-lock.json'), '{ "lockfileVersion": 3 }\n')
   git(seed, 'add', '.')
   git(seed, 'commit', '-q', '-m', 'first')
   git(seed, 'push', '-q', 'origin', 'main')
@@ -51,13 +52,16 @@ function sandbox(makeApp: 'real' | 'works') {
     failure: join(data, 'update-failed.txt'),
     /** What the pretend `open` and `osascript` were asked to do. */
     calls: () => read(calls),
-    /** Somebody else pushes a change to GitHub. */
-    pushFromElsewhere: () => {
-      writeFileSync(join(seed, 'notes.txt'), `${read(join(seed, 'notes.txt'))}elsewhere\n`)
+    /** Somebody else pushes a change to GitHub (to `file`). */
+    pushFromElsewhere: (file = 'notes.txt') => {
+      writeFileSync(join(seed, file), `${read(join(seed, file))}elsewhere\n`)
       git(seed, 'commit', '-q', '-am', 'elsewhere')
       git(seed, 'push', '-q', 'origin', 'main')
       git(source, 'fetch', '-q')
     },
+    /** A file here is changed but not committed. */
+    editHere: (file: string, text: string) => writeFileSync(join(source, file), text),
+    read: (file: string) => read(join(source, file)),
     /** You commit here without pushing. */
     commitHere: () => {
       writeFileSync(join(source, 'mine.txt'), 'mine\n')
@@ -115,6 +119,20 @@ describe('scripts/update-app.sh', () => {
     expect(box.calls()).toContain('open ')
   })
 
+  it('sets aside npm\'s own rewrite of package-lock.json, which would otherwise stop the pull, and installs what the new lock asks for', () => {
+    const box = sandbox('works')
+    box.editHere('package-lock.json', '{ "lockfileVersion": 3, "rewritten by": "another npm" }\n') // seen on a teammate\'s Mac
+    box.pushFromElsewhere('package-lock.json') // and the update changes the lock too
+
+    box.update('pull')
+
+    expect(existsSync(box.failure)).toBe(false)
+    expect(box.head(box.source)).toBe(git(box.source, 'rev-parse', '@{u}'))
+    expect(box.read('package-lock.json')).toContain('elsewhere') // GitHub's lock, not npm's rewrite
+    expect(box.calls()).toContain('npm install')
+    expect(box.calls()).toContain('Puppy is up to date')
+  })
+
   it('a rebuild alone pulls nothing, and works', () => {
     const box = sandbox('works')
     box.pushFromElsewhere() // GitHub is ahead, but a rebuild is only about the code already here
@@ -128,5 +146,6 @@ describe('scripts/update-app.sh', () => {
 
   it('is a script that still parses (a typo here would only show up as an update that silently does nothing)', () => {
     expect(() => execFileSync('bash', ['-n', join(SCRIPTS, 'update-app.sh')])).not.toThrow()
+    expect(() => execFileSync('bash', ['-n', join(SCRIPTS, 'setup.sh')])).not.toThrow()
   })
 })

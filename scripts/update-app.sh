@@ -39,6 +39,9 @@ main() {
 update() {
   local mode="$1" before="$2"
   if [ "$mode" = "pull" ]; then
+    # npm rewrites package-lock.json on some Macs (another npm version, same packages). That edit is npm's, not
+    # the person's, and npm install makes it again; left in place, it stops the pull whenever the update changes the lock too.
+    git checkout -- package-lock.json 2>/dev/null
     # Refuses (rather than merges) if you have commits of your own.
     git pull --ff-only || { FAILURE="Puppy could not pull the new code from GitHub."; return 1; }
   fi

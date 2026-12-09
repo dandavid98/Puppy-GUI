@@ -39,6 +39,12 @@ export async function checkForUpdate(source: string, builtCommit: string | undef
   return { behind, rebuild: head !== undefined && head !== builtCommit, offline }
 }
 
+/**
+ * npm rewrites package-lock.json on some Macs (another npm version, same packages). That edit is npm's, not the person's: the update
+ * script sets it aside before pulling and npm install makes it again, so it is not one of "your changes" that could block a pull.
+ */
+export const NPM_LOCK = 'package-lock.json'
+
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 const fileNames = (output: string) => output.split('\0').filter(Boolean)
 
@@ -57,7 +63,7 @@ export async function pullBlocker(source: string, behind: number, run: Git = git
   if (!incoming.length) return null
   const edited = fileNames(await run(['diff', '--name-only', '-z', 'HEAD'], source).catch(() => ''))
   const untracked = fileNames(await run(['ls-files', '--others', '--exclude-standard', '-z'], source).catch(() => ''))
-  const yours = new Set([...edited, ...untracked])
+  const yours = new Set([...edited, ...untracked].filter((file) => file !== NPM_LOCK))
   const clash = incoming.filter((file) => yours.has(file))
   if (!clash.length) return null
   const shown = clash.slice(0, 3).join(', ') + (clash.length > 3 ? ` and ${clash.length - 3} more` : '')

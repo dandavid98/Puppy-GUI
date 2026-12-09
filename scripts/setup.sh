@@ -56,6 +56,9 @@ if [ -z "$branch" ]; then
 fi
 [ "$branch" = "$default" ] || echo "Note: you are on '$branch', not '$default', so '$branch' is what gets built."
 if git rev-parse --quiet --verify '@{upstream}' >/dev/null; then
+  # npm rewrites package-lock.json on some Macs (another npm version, same packages). That edit is npm's, and the install below
+  # makes it again; left in place, it stops the pull whenever the update changes the lock too. (scripts/update-app.sh does the same.)
+  git diff --quiet -- package-lock.json || { echo "Setting aside npm's own edits to package-lock.json (the install puts them back)."; git checkout -- package-lock.json; }
   git pull --ff-only --quiet || fail "could not bring '$branch' up to date with GitHub (offline, or local commits/changes in the way). Sort that out and run setup again."
 else
   echo "'$branch' does not track a GitHub branch, so it is built as it is."
