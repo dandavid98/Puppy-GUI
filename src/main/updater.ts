@@ -30,8 +30,21 @@ export interface UpdateCheck {
 
 export const isAvailable = (check: UpdateCheck): boolean => check.behind > 0 || check.rebuild
 
-/** Ask git what is new. Never throws: no network just means "judge by the local source". */
-export async function checkForUpdate(source: string, builtCommit: string | undefined, run: Git = git): Promise<UpdateCheck> {
+/**
+ * The check before this one, so the next waits for it. Two `git fetch`es in one folder fight over its lock and the loser fails, which
+ * reads as "offline": pressing Update while the launch-time check was still fetching said "Could not reach GitHub" (caught rehearsing
+ * a teammate's update).
+ */
+let previousCheck: Promise<unknown> = Promise.resolve()
+
+/** Ask git what is new, one check at a time. Never throws: no network just means "judge by the local source". */
+export function checkForUpdate(source: string, builtCommit: string | undefined, run: Git = git): Promise<UpdateCheck> {
+  const check = previousCheck.then(() => askGit(source, builtCommit, run))
+  previousCheck = check.catch(() => undefined)
+  return check
+}
+
+async function askGit(source: string, builtCommit: string | undefined, run: Git): Promise<UpdateCheck> {
   const offline = await run(['fetch', '--quiet'], source).then(() => false, () => true)
   // No upstream branch is not an error worth reporting: there is just nothing to pull.
   const behind = await run(['rev-list', '--count', 'HEAD..@{u}'], source).then((count) => Number(count) || 0, () => 0)
@@ -39,51 +52,49 @@ export async function checkForUpdate(source: string, builtCommit: string | undef
   return { behind, rebuild: head !== undefined && head !== builtCommit, offline }
 }
 
-/**
- * npm rewrites package-lock.json on some Macs (another npm version, same packages). That edit is npm's, not the person's: the update
- * script sets it aside before pulling and npm install makes it again, so it is not one of "your changes" that could block a pull.
- */
-export const NPM_LOCK = 'package-lock.json'
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 const fileNames = (output: string) => output.split('\0').filter(Boolean)
 
 /**
  * Why a pull would fail, in plain words, or null if it would not. Asked BEFORE Puppy closes: the update script only runs once the app
- * has quit, so a refusal found there leaves a Puppy that closed and came back unchanged. Two things stop a fast-forward pull: commits
- * of your own that GitHub lacks (the histories have split), and edits of yours to a file the update also changes. If git cannot say,
- * this says nothing: it only guards against a failure, and must not invent one.
+ * has quit, so a refusal found there leaves a Puppy that closed and came back unchanged. Your own edits and commits are no reason: the
+ * script sets them aside and says so (scripts/catch-up.sh). What it will not do is move files git does not track, so one of those with
+ * the name of a file the update brings still stops it. If git cannot say, this says nothing: it must not invent a failure.
  */
-export async function pullBlocker(source: string, behind: number, run: Git = git): Promise<string | null> {
-  const ahead = await run(['rev-list', '--count', '@{u}..HEAD'], source).then((count) => Number(count) || 0, () => 0)
-  if (ahead > 0) {
-    return `You have ${plural(ahead, 'change', 'changes')} in ${source} that ${ahead === 1 ? "isn't" : "aren't"} on GitHub, and GitHub has ${plural(behind, 'new one', 'new ones')}, so Puppy can't bring them together by itself. Run \`git pull --rebase\` there, then update again.`
-  }
+export async function pullBlocker(source: string, run: Git = git): Promise<string | null> {
   const incoming = fileNames(await run(['diff', '--name-only', '-z', 'HEAD', '@{u}'], source).catch(() => ''))
   if (!incoming.length) return null
-  const edited = fileNames(await run(['diff', '--name-only', '-z', 'HEAD'], source).catch(() => ''))
-  const untracked = fileNames(await run(['ls-files', '--others', '--exclude-standard', '-z'], source).catch(() => ''))
-  const yours = new Set([...edited, ...untracked].filter((file) => file !== NPM_LOCK))
-  const clash = incoming.filter((file) => yours.has(file))
+  const untracked = new Set(fileNames(await run(['ls-files', '--others', '--exclude-standard', '-z'], source).catch(() => '')))
+  const clash = incoming.filter((file) => untracked.has(file))
   if (!clash.length) return null
+  const one = clash.length === 1
   const shown = clash.slice(0, 3).join(', ') + (clash.length > 3 ? ` and ${clash.length - 3} more` : '')
-  return `${shown} ${clash.length === 1 ? 'has' : 'have'} changes of yours that aren't committed, and the update changes ${clash.length === 1 ? 'it' : 'them'} too. Commit or stash ${clash.length === 1 ? 'it' : 'them'} in ${source}, then update again.`
+  return `${shown} ${one ? 'is a file' : 'are files'} of yours in ${source} that git does not track, and the update brings ${one ? 'one' : 'files'} of the same name. Move ${one ? 'it' : 'them'} somewhere else, then update again.`
 }
 
-/** The script leaves the reason an update failed here, because by then Puppy has closed and can only say it on the next launch. */
+/**
+ * The script leaves its news in these, because by then Puppy has closed and can only say it on the next launch: why the update failed,
+ * or what of yours it set aside to get through.
+ */
 const FAILURE_FILE = 'update-failed.txt'
+const SET_ASIDE_FILE = 'update-note.txt'
 
-/** Why the last update did not go through, once: the note is deleted as it is read. Null when the last update was fine. */
-export function takeUpdateFailure(dataPath: string): string | null {
-  const file = join(dataPath, FAILURE_FILE)
-  let reason: string
+/** A note's words, deleting it as it is read: each is said once. Empty when there is none. */
+function takeNote(file: string): string {
   try {
-    reason = readFileSync(file, 'utf8').trim()
+    const words = readFileSync(file, 'utf8').trim()
     rmSync(file, { force: true })
+    return words
   } catch {
-    return null
+    return ''
   }
-  return reason ? `The last update didn't go through, so this is still the old Puppy. ${reason} Details are in update.log in Puppy's data folder.` : null
+}
+
+/** What the last update has to say, once: why it did not go through, or what it set aside to get through. Null when there is nothing. */
+export function takeUpdateNews(dataPath: string): string | null {
+  const failure = takeNote(join(dataPath, FAILURE_FILE))
+  const setAside = takeNote(join(dataPath, SET_ASIDE_FILE))
+  if (failure) return `The last update didn't go through, so this is still the old Puppy. ${failure} Details are in update.log in Puppy's data folder.`
+  return setAside ? `Puppy is updated. ${setAside}` : null
 }
 
 export function describeUpdate({ behind, rebuild }: UpdateCheck): string {
@@ -143,7 +154,7 @@ export async function updatePuppy({ appPath, packaged, dataPath, pid, confirm, q
       : { state: 'current' }
   }
   if (check.behind > 0) {
-    const blocked = await pullBlocker(source, check.behind, run)
+    const blocked = await pullBlocker(source, run)
     if (blocked) return { state: 'unavailable', reason: blocked }
   }
   if (!(await confirm(describeUpdate(check)))) return { state: 'declined' }

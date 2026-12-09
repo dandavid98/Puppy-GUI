@@ -49,3 +49,19 @@ test('an update that failed after Puppy closed is told once, when it comes back:
   await page().reload()
   await expect(page().getByRole('alert').filter({ hasText: 'did not build' })).toHaveCount(0)
 })
+
+test('an update that had to set your own changes aside says so once, and how to get them back', async () => {
+  const { dataPath } = await page().evaluate(() => window.puppy.getAppInfo())
+  const note = join(dataPath, 'update-note.txt')
+  // what scripts/catch-up.sh leaves behind when a teammate's edits were in the way
+  writeFileSync(note, 'Your uncommitted edits to scripts/make-app.sh were set aside. To see them: git stash show -p. To bring them back: git stash pop.\n')
+
+  await page().reload() // Puppy opening again, updated
+  const news = page().getByRole('alert').filter({ hasText: 'scripts/make-app.sh' })
+  await expect(news).toBeVisible()
+  await expect(news).toContainText('Puppy is updated.')
+  await expect(news).toContainText('git stash pop')
+  await expect(news).not.toContainText('old Puppy')
+  await shot(page(), '11-update-set-aside')
+  expect(existsSync(note), 'said once: the note is gone once read').toBe(false)
+})

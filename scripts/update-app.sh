@@ -10,14 +10,19 @@
 main() {
   local app_pid="$1" log="$2" mode="$3"
   cd "$(dirname "$0")/.." || exit 1
+  # Read now, while this copy is the one on disk: catching up may replace it. (If it were missing, catch_up would not exist,
+  # the update would fail with a reason, and Puppy would still reopen.)
+  source scripts/catch-up.sh
   # An app launched from Finder has a minimal PATH; these are where node and git usually live.
   export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" NODE_NO_WARNINGS=1
   exec >>"$log" 2>&1
   echo "=== update started $(date) (mode: $mode) ==="
 
-  local failure_note
+  # News for the reopened app, which reads it and says it once: why it failed, or what was set aside to get through.
+  local failure_note set_aside_note
   failure_note="$(dirname "$log")/update-failed.txt"
-  rm -f "$failure_note"  # whatever went wrong last time has been said, or is about to be replaced
+  set_aside_note="$(dirname "$log")/update-note.txt"
+  rm -f "$failure_note" "$set_aside_note"  # whatever last time had to say has been said, or is about to be replaced
 
   notify() { osascript -e "display notification \"$1\" with title \"Puppy\"" >/dev/null 2>&1 || true; }
 
@@ -27,6 +32,7 @@ main() {
   local before
   before=$(git rev-parse HEAD)
   if update "$mode" "$before"; then
+    [ -z "${CATCH_UP_NOTES:-}" ] || echo "$CATCH_UP_NOTES" > "$set_aside_note"
     notify "Puppy is up to date."
   else
     # The notification is easy to miss (or switched off). The reopened app reads this and says it itself.
@@ -39,11 +45,8 @@ main() {
 update() {
   local mode="$1" before="$2"
   if [ "$mode" = "pull" ]; then
-    # npm rewrites package-lock.json on some Macs (another npm version, same packages). That edit is npm's, not
-    # the person's, and npm install makes it again; left in place, it stops the pull whenever the update changes the lock too.
-    git checkout -- package-lock.json 2>/dev/null
-    # Refuses (rather than merges) if you have commits of your own.
-    git pull --ff-only || { FAILURE="Puppy could not pull the new code from GitHub."; return 1; }
+    # Your own edits and commits never stop it: they are set aside, and the reopened app says how to get them back.
+    catch_up || { FAILURE="${CATCH_UP_FAILURE:-Puppy could not bring in the new code.}"; return 1; }
   fi
   # New or changed dependencies need installing before the build.
   if [ ! -d node_modules ] || ! git diff --quiet "$before" HEAD -- package-lock.json; then

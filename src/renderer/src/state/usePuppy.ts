@@ -68,7 +68,7 @@ export function usePuppy() {
     void api.getQuota().then((quota) => dispatch({ type: 'quota', quota }))
     void api.getVpnStatus().then((status) => dispatch({ type: 'vpn', status }))
     void api.getUpdateAvailable().then((available) => dispatch({ type: 'updateAvailable', available }))
-    void api.takeUpdateFailure().then((reason) => reason && dispatch({ type: 'notice', message: reason }), () => undefined) // an update that failed after Puppy closed
+    void api.takeUpdateNews().then((reason) => reason && dispatch({ type: 'notice', message: reason }), () => undefined) // news from an update that ran after Puppy closed
     void api.listPacks().then((packs) => dispatch({ type: 'packs', packs }), () => undefined)
     void api.getModelContexts().then((contexts) => dispatch({ type: 'modelContexts', contexts }))
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe())

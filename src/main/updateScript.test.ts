@@ -34,7 +34,7 @@ function sandbox(makeApp: 'real' | 'works') {
   git(root, 'init', '--bare', '-b', 'main', remote)
   git(root, 'clone', '-q', remote, seed)
   mkdirSync(join(seed, 'scripts'))
-  copyFileSync(join(SCRIPTS, 'update-app.sh'), join(seed, 'scripts', 'update-app.sh'))
+  for (const script of ['update-app.sh', 'catch-up.sh']) copyFileSync(join(SCRIPTS, script), join(seed, 'scripts', script))
   if (makeApp === 'real') copyFileSync(join(SCRIPTS, 'make-app.sh'), join(seed, 'scripts', 'make-app.sh'))
   else writeFileSync(join(seed, 'scripts', 'make-app.sh'), 'echo "built (pretend)"\n')
   writeFileSync(join(seed, 'notes.txt'), 'first\n')
@@ -50,6 +50,7 @@ function sandbox(makeApp: 'real' | 'works') {
     data,
     log: join(data, 'update.log'),
     failure: join(data, 'update-failed.txt'),
+    setAside: join(data, 'update-note.txt'),
     /** What the pretend `open` and `osascript` were asked to do. */
     calls: () => read(calls),
     /** Somebody else pushes a change to GitHub (to `file`). */
@@ -62,10 +63,10 @@ function sandbox(makeApp: 'real' | 'works') {
     /** A file here is changed but not committed. */
     editHere: (file: string, text: string) => writeFileSync(join(source, file), text),
     read: (file: string) => read(join(source, file)),
-    /** You commit here without pushing. */
-    commitHere: () => {
-      writeFileSync(join(source, 'mine.txt'), 'mine\n')
-      git(source, 'add', 'mine.txt')
+    /** You commit here without pushing (to `file`: notes.txt is one GitHub changes too). */
+    commitHere: (file = 'mine.txt') => {
+      writeFileSync(join(source, file), 'mine\n')
+      git(source, 'add', file)
       git(source, 'commit', '-q', '-m', 'mine')
     },
     /** What the app does after quitting. A pid that is not running, so there is nothing to wait for. */
@@ -76,21 +77,78 @@ function sandbox(makeApp: 'real' | 'works') {
         stdio: 'ignore',
       }),
     head: (where: string) => git(where, 'rev-parse', 'HEAD'),
+    upstream: () => git(source, 'rev-parse', '@{u}'),
+    git: (...args: string[]) => git(source, ...args),
+    /** GitHub cannot be reached. */
+    goOffline: () => git(source, 'remote', 'set-url', 'origin', join(root, 'nowhere.git')),
   }
 }
 
 describe('scripts/update-app.sh', () => {
-  it('when the pull cannot happen, leaves the reason for the reopened app, and still reopens the old one', () => {
+  it('when GitHub cannot be reached, leaves the reason for the reopened app, and still reopens the old one', () => {
     const box = sandbox('works')
-    box.commitHere()
-    box.pushFromElsewhere() // your commit and theirs: history has split, and a fast-forward pull cannot join it
+    box.goOffline()
 
     box.update('pull')
 
-    expect(read(box.failure)).toMatch(/could not pull the new code from GitHub/i)
-    expect(read(box.log)).toContain('Not possible to fast-forward')
+    expect(read(box.failure)).toMatch(/could not reach GitHub/i)
     expect(box.calls()).toContain('open ') // Puppy comes back, the old one
     expect(box.calls()).toContain('The update failed')
+  })
+
+  it('sets your uncommitted edits aside rather than stopping, keeps them in git stash, and says how to get them back', () => {
+    const box = sandbox('works')
+    box.editHere('notes.txt', 'my own edit\n') // seen on a teammate's Mac: edits to the very files updates change
+    box.pushFromElsewhere()
+
+    box.update('pull')
+
+    expect(existsSync(box.failure)).toBe(false)
+    expect(box.head(box.source)).toBe(box.upstream())
+    expect(read(box.setAside)).toContain('Your uncommitted edits to notes.txt were set aside')
+    expect(read(box.setAside)).toContain('git stash pop')
+    expect(box.git('stash', 'show', '-p')).toContain('my own edit') // nothing lost
+  })
+
+  it('puts your own commits back on top of the new code', () => {
+    const box = sandbox('works')
+    box.commitHere() // a file GitHub does not touch
+    box.pushFromElsewhere()
+
+    box.update('pull')
+
+    expect(existsSync(box.failure)).toBe(false)
+    expect(box.git('rev-parse', 'HEAD~1')).toBe(box.upstream()) // GitHub's code, with yours on top
+    expect(box.read('mine.txt')).toBe('mine\n')
+    expect(read(box.setAside)).toContain('put back on top')
+  })
+
+  it('keeps clashing commits of yours on a branch of their own, and brings this copy level with GitHub', () => {
+    const box = sandbox('works')
+    box.commitHere('notes.txt') // the same file GitHub changes: cannot be replayed
+    box.pushFromElsewhere()
+    const mine = box.head(box.source)
+
+    box.update('pull')
+
+    expect(existsSync(box.failure)).toBe(false)
+    expect(box.head(box.source)).toBe(box.upstream())
+    const saved = read(box.setAside).match(/branch (puppy-saved-[\d-]+)/)?.[1]
+    expect(saved).toBeDefined()
+    expect(box.git('rev-parse', saved ?? '')).toBe(mine) // nothing lost
+    expect(box.git('status', '--porcelain')).toBe('') // and no half-done replay left behind
+  })
+
+  it('says nothing was set aside when nothing had to be', () => {
+    const box = sandbox('works')
+    box.editHere('mine.txt', 'an edit the update does not touch\n')
+    box.pushFromElsewhere()
+
+    box.update('pull')
+
+    expect(box.head(box.source)).toBe(box.upstream())
+    expect(existsSync(box.setAside)).toBe(false)
+    expect(box.read('mine.txt')).toContain('does not touch') // left exactly where it was
   })
 
   it('when the new version will not build, says so, and the code it pulled stays pulled', () => {
@@ -106,15 +164,17 @@ describe('scripts/update-app.sh', () => {
     expect(box.calls()).toContain('open ')
   })
 
-  it('on success, says nothing is wrong, and clears an old complaint', () => {
+  it('on success, says nothing is wrong, and clears old news', () => {
     const box = sandbox('works')
     writeFileSync(box.failure, 'An old problem.\n')
+    writeFileSync(box.setAside, 'An old note.\n')
     box.pushFromElsewhere()
 
     box.update('pull')
 
     expect(existsSync(box.failure)).toBe(false)
-    expect(box.head(box.source)).toBe(git(box.source, 'rev-parse', '@{u}')) // pulled
+    expect(existsSync(box.setAside)).toBe(false)
+    expect(box.head(box.source)).toBe(box.upstream()) // pulled
     expect(box.calls()).toContain('Puppy is up to date')
     expect(box.calls()).toContain('open ')
   })
@@ -127,7 +187,8 @@ describe('scripts/update-app.sh', () => {
     box.update('pull')
 
     expect(existsSync(box.failure)).toBe(false)
-    expect(box.head(box.source)).toBe(git(box.source, 'rev-parse', '@{u}'))
+    expect(box.head(box.source)).toBe(box.upstream())
+    expect(existsSync(box.setAside)).toBe(false) // npm's edit is npm's: nothing of yours was set aside
     expect(box.read('package-lock.json')).toContain('elsewhere') // GitHub's lock, not npm's rewrite
     expect(box.calls()).toContain('npm install')
     expect(box.calls()).toContain('Puppy is up to date')
@@ -146,6 +207,6 @@ describe('scripts/update-app.sh', () => {
 
   it('is a script that still parses (a typo here would only show up as an update that silently does nothing)', () => {
     expect(() => execFileSync('bash', ['-n', join(SCRIPTS, 'update-app.sh')])).not.toThrow()
-    expect(() => execFileSync('bash', ['-n', join(SCRIPTS, 'setup.sh')])).not.toThrow()
+    for (const script of ['setup.sh', 'catch-up.sh']) expect(() => execFileSync('bash', ['-n', join(SCRIPTS, script)])).not.toThrow()
   })
 })
