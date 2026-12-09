@@ -9,7 +9,7 @@
 #   ELECTRON_MIRROR=https://<mirror>/electron/electron/releases/download/ npm run setup
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" NODE_NO_WARNINGS=1
+source scripts/tool-path.sh  # node, npm and git (nvm included)
 
 APP="$HOME/Applications/Puppy.app"   # where scripts/make-app.sh installs it
 PUBLIC_NPM_REGISTRY="https://registry.npmjs.org/"

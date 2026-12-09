@@ -34,7 +34,7 @@ function sandbox(makeApp: 'real' | 'works') {
   git(root, 'init', '--bare', '-b', 'main', remote)
   git(root, 'clone', '-q', remote, seed)
   mkdirSync(join(seed, 'scripts'))
-  for (const script of ['update-app.sh', 'catch-up.sh']) copyFileSync(join(SCRIPTS, script), join(seed, 'scripts', script))
+  for (const script of ['update-app.sh', 'catch-up.sh', 'tool-path.sh']) copyFileSync(join(SCRIPTS, script), join(seed, 'scripts', script))
   if (makeApp === 'real') copyFileSync(join(SCRIPTS, 'make-app.sh'), join(seed, 'scripts', 'make-app.sh'))
   else writeFileSync(join(seed, 'scripts', 'make-app.sh'), 'echo "built (pretend)"\n')
   writeFileSync(join(seed, 'notes.txt'), 'first\n')
@@ -207,6 +207,29 @@ describe('scripts/update-app.sh', () => {
 
   it('is a script that still parses (a typo here would only show up as an update that silently does nothing)', () => {
     expect(() => execFileSync('bash', ['-n', join(SCRIPTS, 'update-app.sh')])).not.toThrow()
-    for (const script of ['setup.sh', 'catch-up.sh']) expect(() => execFileSync('bash', ['-n', join(SCRIPTS, script)])).not.toThrow()
+    for (const script of ['setup.sh', 'catch-up.sh', 'tool-path.sh', 'make-app.sh']) expect(() => execFileSync('bash', ['-n', join(SCRIPTS, script)])).not.toThrow()
   })
 })
+
+describe('scripts/tool-path.sh: where the scripts find node, even from an app opened in Finder', () => {
+  const pathWith = (home: string) =>
+    execFileSync('bash', ['-c', 'set -euo pipefail; source scripts/tool-path.sh; echo "$PATH"'], {
+      cwd: process.cwd(),
+      env: { HOME: home, PATH: '/usr/bin:/bin' }, // what Finder gives: nothing from your shell's startup files
+      encoding: 'utf8',
+    }).trim().split(':')
+
+  it('finds nvm\'s newest node, by version and not by alphabet (v9 sorts after v24 as text)', () => {
+    const home = mkdtempSync(join(tmpdir(), 'puppy-nvm-'))
+    for (const version of ['v9.0.0', 'v24.22.3', 'v20.1.0']) mkdirSync(join(home, '.nvm', 'versions', 'node', version, 'bin'), { recursive: true })
+    const path = pathWith(home)
+    expect(path).toContain(join(home, '.nvm', 'versions', 'node', 'v24.22.3', 'bin'))
+    expect(path.filter((dir) => dir.includes('.nvm'))).toHaveLength(1)
+  })
+
+  it('without nvm, is the usual folders plus what was already there, and does not fail under strict mode', () => {
+    const home = mkdtempSync(join(tmpdir(), 'puppy-nonvm-'))
+    expect(pathWith(home)).toEqual([join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])
+  })
+})
+

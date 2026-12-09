@@ -13,8 +13,8 @@ main() {
   # Read now, while this copy is the one on disk: catching up may replace it. (If it were missing, catch_up would not exist,
   # the update would fail with a reason, and Puppy would still reopen.)
   source scripts/catch-up.sh
-  # An app launched from Finder has a minimal PATH; these are where node and git usually live.
-  export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" NODE_NO_WARNINGS=1
+  # An app launched from Finder has a minimal PATH: this finds node, npm and git anyway (nvm included).
+  source scripts/tool-path.sh
   exec >>"$log" 2>&1
   echo "=== update started $(date) (mode: $mode) ==="
 

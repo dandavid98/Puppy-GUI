@@ -6,7 +6,7 @@
 # built code + our icon, then an ad-hoc signature (valid for apps made on this Mac).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.local/bin:$PATH" NODE_NO_WARNINGS=1
+source scripts/tool-path.sh  # node, npm and git, even from an app opened in Finder (nvm included)
 
 BUNDLE_ID="com.puppy.desktop"
 DEST="$HOME/Applications/Puppy.app"   # fixed on purpose: nothing here can be pointed at another folder
