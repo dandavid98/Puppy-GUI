@@ -9,11 +9,13 @@ import { ModelFallback } from './modelFallback'
 import { AgentCatalog } from './agentCatalog'
 import { ConnectionService } from './connections'
 import { bounceDock } from './dockBounce'
+import { Dictation, usableHelper } from './dictation'
 import { openRenewalPage } from './renewalWindow'
 import { FolderStore } from './folders'
 import { KeychainCipher, keychainStore } from './keychainCipher'
 import { applyTheme, registerIpc } from './ipc'
 import { registerCatalogIpc } from './ipcCatalog'
+import { registerDictationIpc } from './ipcDictation'
 import { locateCodePuppy } from './locateCodePuppy'
 import { CodePuppyCatalog } from './mcpCatalog'
 import { CodePuppyMarketplace } from './mcpMarketplace'
@@ -44,6 +46,11 @@ import { VpnWatch } from './vpn'
 import { Workspace } from './workspace'
 
 let mainWindow: BrowserWindow | null = null
+// The mic button's engine. Not made in whenReady: closing or reloading the window has to be able to stop it, and a window is made before and after.
+// PUPPY_DESKTOP_DICTATION_FILE is for tests: the helper reads that recording instead of listening, so nobody has to speak.
+const dictation = new Dictation(usableHelper({ mainDir: __dirname, platform: process.platform, systemVersion: process.getSystemVersion() }), {
+  audioFile: process.env.PUPPY_DESKTOP_DICTATION_FILE,
+})
 const ICON_PNG = join(__dirname, '../../build/icon.png')
 
 // Lets E2E tests run against a throwaway profile instead of real chats.
@@ -92,7 +99,12 @@ function createWindow(): BrowserWindow {
 
 function openWindow(): void {
   mainWindow = createWindow()
-  mainWindow.on('closed', () => (mainWindow = null))
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    dictation.stop() // nobody is left to read what it hears
+  })
+  mainWindow.webContents.on('did-start-loading', () => dictation.stop()) // a reload, likewise
+  mainWindow.webContents.on('render-process-gone', () => dictation.stop())
 }
 
 // One Puppy per data folder: two copies would fight over sessions.json and one code-puppy.
@@ -176,6 +188,7 @@ void app.whenReady().then(() => {
   const updates = new UpdateWatch(() => updateAvailable({ appPath: app.getAppPath(), packaged: app.isPackaged }))
   registerIpc({ agents, fallback, workspace, organizer, settings, quota, vpn, updates, info, previewDir, window: () => mainWindow })
   registerCatalogIpc({ catalog, mcp, connections, packs, agents, settings, followServers: () => agentEnvironment.follow(), window: () => mainWindow, push: (channel, payload) => mainWindow?.webContents.send(channel, payload) })
+  registerDictationIpc(dictation, (channel, payload) => mainWindow?.webContents.send(channel, payload))
   openWindow()
   mkdirSync(chatDir, { recursive: true }) // the home process starts in it
   writeRules(chatDir, chatRulesMd()) // a plain chat is told how to show data; a pack's chats are, through the pack's own rules
@@ -204,6 +217,7 @@ void app.whenReady().then(() => {
     quota.stop()
     vpn.stop()
     updates.stop()
+    dictation.dispose()
     agents.stop()
   })
 })

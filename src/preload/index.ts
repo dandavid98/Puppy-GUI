@@ -82,6 +82,10 @@ const api: PuppyApi = {
   onVpnStatus: (listener) => subscribe(Push.vpn, listener),
   onModelSwitched: (listener) => subscribe(Push.modelSwitched, listener),
   onUpdateAvailable: (listener) => subscribe(Push.updateAvailable, listener),
+  isDictationAvailable: () => ipcRenderer.invoke(Invoke.isDictationAvailable),
+  startDictation: () => ipcRenderer.invoke(Invoke.startDictation),
+  stopDictation: () => ipcRenderer.invoke(Invoke.stopDictation),
+  onDictation: (listener) => subscribe(Push.dictation, listener),
 }
 
 contextBridge.exposeInMainWorld('puppy', api)

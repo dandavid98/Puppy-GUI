@@ -59,6 +59,8 @@ set_plist CFBundleName Puppy
 set_plist CFBundleDisplayName Puppy
 set_plist CFBundleIdentifier "$BUNDLE_ID"
 set_plist NSHumanReadableCopyright "Puppy, a desktop app for Code Puppy"
+# What macOS shows when the mic button first asks for the microphone (Electron's own line is a generic one).
+set_plist NSMicrophoneUsageDescription "Puppy listens to your microphone only while you are dictating a message."
 /usr/libexec/PlistBuddy -c "Delete :ElectronAsarIntegrity" "$PLIST" 2>/dev/null || true  # we ship unpacked files, not an asar
 
 echo "Signing (ad hoc)..."

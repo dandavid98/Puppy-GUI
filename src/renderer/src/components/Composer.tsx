@@ -5,8 +5,10 @@ import type { Attachment } from '@shared/api'
 import { needsShrinking, readAttachment } from '../lib/attachments'
 import { matchCommands } from '../lib/commands'
 import { folderName, prettyPath } from '../lib/format'
+import { useDictation } from '../state/useDictation'
 import { previewOf } from '../state/thread'
 import { AttachmentChips } from './AttachmentChips'
+import { DictationButton } from './DictationButton'
 import { usePathOf } from './filePathContext'
 import { CHIP, CHIP_ICON, ICON_CHIP } from './ui/chip'
 import { commandOptionId, SlashMenu } from './SlashMenu'
@@ -43,10 +45,12 @@ export function Composer(props: Props) {
   const [dragging, setDragging] = useState(false)
   const [activeCommand, setActiveCommand] = useState(0)
   const [menuDismissed, setMenuDismissed] = useState(false)
+  const dictation = useDictation(textarea, value, onChange)
 
   const suggestions = menuDismissed ? [] : matchCommands(value, commands)
   const menuOpen = suggestions.length > 0
-  const canSend = (value.trim().length > 0 || attachments.length > 0) && !running
+  // Not while dictating: the box is still filling, and sending half a sentence is not what anyone meant by Enter.
+  const canSend = (value.trim().length > 0 || attachments.length > 0) && !running && !dictation.dictating
 
   // Grow with the content, up to a cap, like every good chat box.
   useEffect(() => {
@@ -166,11 +170,13 @@ export function Composer(props: Props) {
             aria-controls={menuOpen ? listId : undefined}
             aria-autocomplete="list"
             aria-activedescendant={menuOpen ? commandOptionId(listId, activeCommand) : undefined}
+            readOnly={dictation.dictating}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             className="block max-h-80 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-6 placeholder:text-muted focus:outline-none"
           />
+          {dictation.available && <DictationButton phase={dictation.ui.phase} onClick={dictation.toggle} />}
           {running && onStop ? (
             <button type="button" onClick={onStop} aria-label="Stop" className="mb-1 grid size-8 shrink-0 place-items-center rounded-lg bg-ink text-canvas hover:opacity-85">
               <Square size={12} fill="currentColor" aria-hidden />
@@ -195,6 +201,16 @@ export function Composer(props: Props) {
         {fileNote && (
           <p role="status" className="px-5 pb-2 text-xs text-muted">
             {fileNote}
+          </p>
+        )}
+        {dictation.note && (
+          <p role="status" className="px-5 pb-2 text-xs text-muted">
+            {dictation.note}
+          </p>
+        )}
+        {dictation.ui.error && (
+          <p role="alert" className="px-5 pb-2 text-xs text-danger">
+            {dictation.ui.error}
           </p>
         )}
       </div>

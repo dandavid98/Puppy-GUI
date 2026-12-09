@@ -74,6 +74,7 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
 | `scripts/setup.sh` | One-command install / bring-up-to-date (`npm run setup`) |
 | `scripts/version.cjs` | The version: package.json's major.minor + commit count, shared by the build and `make-app.sh` |
 | `scripts/make-app.sh` | Assembles and signs `Puppy.app` without electron-builder (blocked network) |
+| `native/dictate/`, `scripts/build-dictation.cjs` | The Swift helper behind the mic button, and the script every build runs to compile it into `out/native/` |
 | `build/` | App icon source (SVG), rendered PNG and `.icns` |
 | `src/preload/` | The narrow `window.puppy` bridge (context isolation + sandbox on) |
 | `src/renderer/src/state/` | Pure reducers that turn ACP updates into a conversation |
@@ -198,3 +199,19 @@ If your network blocks npm or GitHub (a company Artifactory, say), keep that con
   `finished` comes once per prompt, with no stop reason if the request failed. `informational` is one second of bounce; `critical` would go on
   until you came back. No bounce while the window is focused, for a prompt you stopped yourself, or off macOS (`app.dock` is missing there).
   `e2e/dockBounce.spec.ts` swaps `dock.bounce` for a recorder, since a bounce cannot be seen from a test.
+- **The mic button (dictation)** sits beside Send: click to start, click again to stop; the words go into the draft at the caret as they are heard, and Send
+  waits until it is stopped. It runs **on this Mac, with Apple's own speech engine** (`SpeechAnalyzer`, macOS 26+), English only, nothing sent anywhere.
+  - *Why a Swift helper:* Chromium's `webkitSpeechRecognition` does not work in Electron (no Google key, and it would send audio away), and Puppy
+    deliberately denies the microphone to all web content (`sitePermissions.ts`), so previews cannot switch it on. `native/dictate/main.swift` listens and
+    prints one JSON line per update (`preparing`, `ready`, `text`, `done`, `error`); `main/dictation.ts` runs it and `main/dictationHelper.ts` reads its lines
+    and puts errors in plain words. A line saying `stop` on its stdin, or stdin closing (Puppy gone), ends it: it must never keep the mic open for nobody.
+  - *Build:* `electron-vite build` runs `scripts/build-dictation.cjs`, which compiles it into `out/native/puppy-dictate` (so `make-app.sh`'s copy of `out/`
+    carries it, and updates too). On anything but macOS 26 with the command line tools it is skipped with a warning, and `usableHelper` finds no helper, so
+    there is simply no mic button. The helper is built with an embedded Info.plist, and `make-app.sh` sets Puppy's own `NSMicrophoneUsageDescription`.
+  - *Text arrives as the whole thing so far,* not a diff: finished sentences (punctuated, "Q3") plus a tail that keeps changing. `withDictation` always rebuilds
+    from the draft either side of the caret as it was at the start, so each update replaces the last.
+  - *The first go* fetches Apple's English model (`preparing`, a second or so here). If it cannot be fetched the message names the VPN.
+  - *Testing:* a real microphone cannot be used in a test (and macOS asks its own permission question). `PUPPY_DESKTOP_DICTATION_FILE=clip.aiff` makes the helper
+    read that recording instead, then wait to be stopped, feeding silence like a live mic does (without it the engine never settles on the last words). The
+    e2e specs make the clip with `say`. **The microphone path itself (`hearMicrophone`) is only covered by trying it by hand.**
+  - *Permission:* macOS asks once, for Puppy. The ad-hoc signature changes with every build, so macOS may ask again after an update.

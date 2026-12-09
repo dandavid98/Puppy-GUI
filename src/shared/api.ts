@@ -5,6 +5,7 @@
  * (src/preload/index.ts), and the renderer consumes it. Channel names live
  * here too, so the three layers can never drift apart.
  */
+import type { DictationEvent } from './dictation'
 import type { McpServerCheck } from './mcpStatus'
 import type { InstalledPack, Pack, PackAccess, PackListing } from './packs'
 import type { PermissionLevel } from './permissions'
@@ -448,6 +449,13 @@ export interface PuppyApi {
   /** A turn hit the main model's usage limit and Puppy moved to the secondary model (see ModelFallbackSettings). */
   onModelSwitched(listener: (change: ModelSwitch) => void): Unsubscribe
   onUpdateAvailable(listener: (available: boolean) => void): Unsubscribe
+  /** Whether the mic button can work here: macOS 26 or later, with the speech helper built in. */
+  isDictationAvailable(): Promise<boolean>
+  /** Start listening. Rejects, in plain words, if it cannot (one go at a time). What it hears comes back through onDictation. */
+  startDictation(): Promise<void>
+  /** Finish what has been said and stop. Answered at once; the end comes through onDictation. */
+  stopDictation(): Promise<void>
+  onDictation(listener: (event: DictationEvent) => void): Unsubscribe
   /** Start Code Puppy for a project folder ahead of the first message, so that message is not slow. */
   prepareFolder(path: string): Promise<void>
 }
@@ -532,6 +540,9 @@ export const Invoke = {
   publishPack: 'packs:publish',
   addMcpCatalogServer: 'mcp:add-catalog',
   addCustomMcpServer: 'mcp:add-custom',
+  isDictationAvailable: 'dictation:available',
+  startDictation: 'dictation:start',
+  stopDictation: 'dictation:stop',
 } as const satisfies Partial<Record<keyof PuppyApi, string>>
 
 /** Push channels (main → renderer via webContents.send). */
@@ -545,4 +556,5 @@ export const Push = {
   modelSwitched: 'model:switched',
   updateAvailable: 'app:update-available-changed',
   mcpState: 'mcp:state-changed',
+  dictation: 'dictation:event',
 } as const
