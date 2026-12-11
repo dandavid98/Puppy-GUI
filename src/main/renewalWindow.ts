@@ -6,7 +6,7 @@ import type { RenewalPage } from './tokenRenewal'
  * Puppy's own window for renewing a token: a separate, saved browser profile
  * (so the Walmart sign-in is remembered between renewals and the main window's
  * session is never involved), sandboxed, with no preload, no device permissions,
- * and https pages only. Hidden until `show()`.
+ * and https pages only, pop-ups included. Hidden until `show()`.
  */
 const PARTITION = 'persist:connection-renewal'
 
@@ -29,13 +29,29 @@ export function openRenewalPage(title: string): RenewalPage {
     webPreferences: { session: profile, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   window.on('page-title-updated', (event) => event.preventDefault()) // keep saying what it is for, not the site's own title
-  window.webContents.on('will-navigate', (event, url) => {
-    if (!isHttps(url)) event.preventDefault()
+  const httpsOnly = (contents: Electron.WebContents) =>
+    contents.on('will-navigate', (event, url) => {
+      if (!isHttps(url)) event.preventDefault()
+    })
+  httpsOnly(window.webContents)
+  // A sign-in pop-up (Google's "Sign in with Google" is one) opens as a real pop-up of this window: it hands the sign-in
+  // back to the page that opened it (window.opener.postMessage) and closes itself. Loaded in this window instead, as it
+  // once was, the page that should receive it is gone: Google's page stays white, and no token ever comes.
+  // It shares this window's profile and locks, and stays hidden while this window is (a quiet renewal).
+  const popups = new Set<BrowserWindow>()
+  window.webContents.setWindowOpenHandler(({ url }) =>
+    isHttps(url)
+      ? { action: 'allow', overrideBrowserWindowOptions: { parent: window, show: window.isVisible(), webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } }
+      : { action: 'deny' },
+  )
+  window.webContents.on('did-create-window', (popup) => {
+    popups.add(popup)
+    popup.on('closed', () => popups.delete(popup))
+    httpsOnly(popup.webContents)
+    popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' })) // one pop-up deep is all a sign-in needs
   })
-  // A sign-in that opens a new window happens in this one instead.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isHttps(url)) void window.loadURL(url).catch(() => undefined)
-    return { action: 'deny' }
+  window.on('closed', () => {
+    for (const popup of popups) if (!popup.isDestroyed()) popup.destroy()
   })
 
   return {

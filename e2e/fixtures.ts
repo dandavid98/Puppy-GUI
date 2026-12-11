@@ -31,14 +31,18 @@ function withoutUnset(env: Record<string, string | undefined>): Record<string, s
  * real chats) and wait until code-puppy is connected. One app per spec file:
  * booting code-puppy is the slow part.
  */
-export function useApp(extraEnv: Record<string, string | undefined> = {}): { app: () => ElectronApplication; page: () => Page } {
+export function useApp(
+  extraEnv: Record<string, string | undefined> = {},
+  /** Chromium switches, before the app's own arguments. */
+  { switches = [] }: { switches?: string[] } = {},
+): { app: () => ElectronApplication; page: () => Page } {
   let app: ElectronApplication
   let page: Page
 
   test.describe.configure({ mode: 'serial' })
   test.beforeAll(async () => {
     // PUPPY_APP=/path/to/Puppy.app/Contents/MacOS/Puppy tests the installed app instead of the dev build.
-    const target = process.env.PUPPY_APP ? { executablePath: process.env.PUPPY_APP } : { args: ['.'] }
+    const target = process.env.PUPPY_APP ? { executablePath: process.env.PUPPY_APP, args: switches } : { args: [...switches, '.'] }
     app = await electron.launch({
       ...target,
       colorScheme: null, // Playwright pins "light" by default, which would mask the app's own theme switching
